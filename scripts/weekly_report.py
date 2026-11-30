@@ -55,8 +55,10 @@ def main():
     W = [c for c in live if c[K['week']] == wk]
     n = lambda rs: sum(int(c[M['claims']]) for c in rs); billed = lambda rs: sum(c[M['billed']] for c in rs)
     stale = []
+    ck_date = (CK or {}).get('reconciledAt', '')[:10]; ck_stale = bool(CK) and ck_date < sunday.isoformat()
     if data_end < wk: stale.append(f'the eCW claim export ends with the week of {fmt_week(data_end)} (report run {as_of}), so sections 1, 2, 4 and 5 have nothing for this week; please export report 361.05 again')
-    if bank_last < sunday.isoformat(): stale.append(f'the F&M Bank statement loaded ends {bank_last}, so section 3 has ' + ('no bank figures' if wk > bank_last else 'partial bank figures') + ' for this week; the scanned checks are current')
+    if bank_last < sunday.isoformat(): stale.append(f'the F&M Bank statement loaded ends {bank_last}, so section 3 has ' + ('no bank figures' if wk > bank_last else 'partial bank figures') + ' for this week' + ('' if ck_stale else '; the scanned checks are current'))
+    if ck_stale: stale.append(f'the insurance checks feed (SharePoint scans vs. eCW) was last reconciled on {ck_date}, before the end of this week, so checks received or posted after that date are not reflected')
     out = []
     out.append('To: ' + ', '.join(RECIPIENTS)); out.append(f'Subject: Weekly billing report, week of {monday.strftime("%b %-d")} – {sunday.strftime("%b %-d")}'); out.append('')
     out.append('Hi all,'); out.append('')
@@ -95,7 +97,7 @@ def main():
     byv = collections.defaultdict(lambda: [0, 0.0])
     for c in charged: byv[visit(c)][0] += int(c[M['claims']]); byv[visit(c)][1] += c[M['billed']]
     top = sorted(byv.items(), key=lambda x: -x[1][1])
-    out += ['', 'By service: ' + '; '.join(f'{k} {v[0]} claims, {usd(v[1])}' for k, v in top[:5]) + (f'; {len(top) - 5} other services make up the rest ({usd(sum(v[1] for _, v in top[5:]))}).' if len(top) > 5 else '.')]
+    out += ['', 'By service: ' + '; '.join(f'{k} {v[0]} claim' + ('s' if v[0] != 1 else '') + f', {usd(v[1])}' for k, v in top[:5]) + (f'; {len(top) - 5} other services make up the rest ({usd(sum(v[1] for _, v in top[5:]))}).' if len(top) > 5 else '.')]
     # 2 not billed
     out += ['', '2. WHAT WAS NOT BILLED FROM LAST WEEK\'S LOCKED ENCOUNTERS', '']
     locked0 = [c for c in W if c[M['billed']] == 0 and vs(c) in ('IV Locked', 'Check Out')]
@@ -142,11 +144,15 @@ def main():
             byf[c['family']] += c['amount']
             if c['verdict'] == 'not in eCW': notin[c['family']] += c['amount']; notin_n[c['family']] += c['n']
             if c['verdict'] == 'not cashed': uncl[c['family']] += c['amount']
-        out += ['', 'Insurance money that arrived last week, by payer (' + ('checks scanned into SharePoint; EFTs from Anthem and Medicare are not included because the bank statement for this week is not loaded' if nobank(wk) else 'EFTs by sender; checks by the SharePoint scan') + '):']
-        allp = collections.Counter(efts); allp.update(byf)
-        out.append(col([(k, usd(v), ('EFT' if k in efts else (lambda q: f'{q} check' + ('s' if q != 1 else ''))(sum(c["n"] for c in ckw if c["family"] == k))) + (f', {usd(notin[k])} not yet in eCW' if notin[k] else '') + (f', {usd(uncl[k])} not cleared by the bank yet' if uncl[k] else '')) for k, v in allp.most_common()] + [('Total', usd(sum(allp.values())), '')], [34, 12, 62]))
-        if nobank(wk): out.append(f'Scanned checks total {usd(sum(byf.values()))}. They cannot be compared with the bank yet: the statement for this week is not loaded.')
-        else: out.append(f'Scanned checks total {usd(sum(byf.values()))} against {usd(bsum(wk, ["checks"]))} of check deposits on the statement' + (' (bank data not complete for this week).' if bank_last < sunday.isoformat() else '; the gap is patient checks and checks deposited without a scan.'))
+        allp_pre = collections.Counter(efts); allp_pre.update(byf)
+        if not allp_pre:
+            out += ['', 'No insurance checks dated in this week are in the SharePoint folders as of the last reconciliation (' + ck_date + ')' + ('; the checks feed has not been refreshed since, so this may be incomplete.' if ck_stale else '.') + ('' if not nobank(wk) else ' EFTs from Anthem and Medicare are not available either: the bank statement for this week is not loaded.')]
+        else:
+            out += ['', 'Insurance money that arrived last week, by payer (' + ('checks scanned into SharePoint; EFTs from Anthem and Medicare are not included because the bank statement for this week is not loaded' if nobank(wk) else 'EFTs by sender; checks by the SharePoint scan') + '):']
+            allp = collections.Counter(efts); allp.update(byf)
+            out.append(col([(k, usd(v), ('EFT' if k in efts else (lambda q: f'{q} check' + ('s' if q != 1 else ''))(sum(c["n"] for c in ckw if c["family"] == k))) + (f', {usd(notin[k])} not yet in eCW' if notin[k] else '') + (f', {usd(uncl[k])} not cleared by the bank yet' if uncl[k] else '')) for k, v in allp.most_common()] + [('Total', usd(sum(allp.values())), '')], [34, 12, 62]))
+            if nobank(wk): out.append(f'Scanned checks total {usd(sum(byf.values()))}. They cannot be compared with the bank yet: the statement for this week is not loaded.')
+            else: out.append(f'Scanned checks total {usd(sum(byf.values()))} against {usd(bsum(wk, ["checks"]))} of check deposits on the statement' + (' (bank data not complete for this week).' if bank_last < sunday.isoformat() else '; the gap is patient checks and checks deposited without a scan.'))
     out.append('Patient cards (Global Payments) carry copays and cash-pay treatments together; RepeatMD carries packages and memberships. For reference, eCW shows ' + usd(sum(c[M['payments']] for c in W)) + ' of payments posted on last week\'s own encounters, which is expected: insurers have not adjudicated them yet.')
     # 3b leaks
     if CK:

@@ -9,10 +9,14 @@ for a in "$@"; do case "$a" in --dry-run) DRY=1;; --week) ;; *) [[ "$a" =~ ^[0-9
 CHECKS_URL="${HELIXONA_CHECKS_URL:-http://54.189.175.233:5050/api/checks}"
 python3 -c "import boto3" 2>/dev/null || python3 -m pip install -q boto3
 TMP="$(mktemp -d)"
-if curl -sS -m 90 ${HTTPS_PROXY:+-p -x "$HTTPS_PROXY"} "$CHECKS_URL" -o "$TMP/checks.json"; then
-  python3 scripts/build_checks.py "$TMP/checks.json" --out checks.js && echo "checks.js refreshed"
+# The feed is used only if the server answers 200 with the expected JSON. A refusal (for example "PIN required")
+# or an outage is not an error for the report: it goes out with the committed checks.js and says how old it is.
+if curl -sS -f -m 90 ${HTTPS_PROXY:+-p -x "$HTTPS_PROXY"} "$CHECKS_URL" -o "$TMP/checks.json" \
+   && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d,dict) and isinstance(d.get("rows"),list) and d["rows"] else 1)' "$TMP/checks.json" \
+   && python3 scripts/build_checks.py "$TMP/checks.json" --out "$TMP/checks.js"; then
+  cp "$TMP/checks.js" checks.js && echo "checks.js refreshed"
 else
-  echo "WARNING: checks server not reachable; using the committed checks.js" >&2
+  echo "WARNING: checks feed not available (server unreachable, or it refused the request, e.g. PIN required); using the committed checks.js. Do not try to work around the server's access control." >&2
 fi
 rm -rf "$TMP"
 WK="${WEEK:-$(python3 -c 'import datetime as d;t=d.date.today();print((t-d.timedelta(days=t.weekday()+7)).isoformat())')}"
