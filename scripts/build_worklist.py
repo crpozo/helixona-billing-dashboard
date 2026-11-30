@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Private worklist from the eCW 361.05 claim-level export: one row per claim, WITH patient names and claim numbers.
 
-Usage: python3 scripts/build_worklist.py "361.05 - ... Detail.xlsx" --out worklist.xlsx [--as-of YYYY-MM-DD]
-Sheets: Unlocked claims, Unbilled claims, Cash no charge, Not paid, Summary.
+Usage: python3 scripts/build_worklist.py "361.05 - ... Detail.xlsx" --out worklist.xlsx [--as-of YYYY-MM-DD] [--visits "13.07 - Visit Counts.xlsx"]
+Sheets: Unlocked claims, Unbilled claims, Cash no charge, Not paid, Summary; with --visits also Visits without claim
+(completed visits in eCW 13.07 that have no claim in 361.05 for the same patient and service).
 The output contains patient information: keep it out of the repository and out of the public dashboard.
 """
-import argparse, collections, datetime, sys
+import argparse, collections, datetime, re, statistics, sys
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -14,7 +15,7 @@ LOCKED = {"IV Locked", "Check Out"}; CASH = {"Patient", "Self-Pay"}
 lab = lambda s: str(s or "").split(" : ")[-1].strip()
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of")
+    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits")
     a = ap.parse_args()
     ws = openpyxl.load_workbook(a.xlsx, read_only=True, data_only=True).worksheets[0]
     rows = list(ws.iter_rows(values_only=True))
@@ -75,8 +76,58 @@ def main():
             if j == 3 and isinstance(v, (int, float)): x.number_format = '$#,##0'
     sheet("Unlocked claims", unlocked); sheet("Unbilled claims", unbilled, [("Another claim billed that day", "same", 16)])
     sheet("Cash no charge", cash0, [("Another claim billed that day", "same", 16)]); sheet("Not paid", notpaid)
+    gap_note = ""
+    if a.visits:
+        # Services that are support steps, cash-pay or complimentary: no insurance claim is expected for them.
+        SUPPORT = re.compile(r"vitals|erchonia|cash add on|complimentary|semaglutide|blood draw|lab draw|prp prep|biocharger|lymph|biomod|scenar|innerflow|financial review|mead|microcurrent|pellet|nano|tirzepatide|b12", re.I)
+        norm = lambda x: " ".join(str(x or "").lower().replace(",", " ").split())
+        vrows = list(openpyxl.load_workbook(a.visits, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
+        vh = next(i for i, r in enumerate(vrows) if "Visit Status" in r and "Visit Count" in r); VH = list(vrows[vh])
+        vp, vs_, vt, ve = VH.index("Patient Name"), VH.index("Visit Status"), VH.index("Visit Type"), VH.index("Encounter ID")
+        done = collections.defaultdict(list); shown = {}
+        for r in vrows[vh + 1:]:
+            if r[vs_] and r[vt] and lab(r[vs_]) in LOCKED:
+                done[(norm(r[vp]), lab(r[vt]))].append(r[ve]); shown[norm(r[vp])] = str(r[vp]).strip()
+        have = collections.Counter((norm(d["patient"]), d["visit"]) for d in claims if d["vstatus"] in LOCKED)
+        charges = collections.defaultdict(list); insn = collections.Counter(); alln = collections.Counter()
+        for d in claims:
+            alln[d["visit"]] += 1
+            if d["payer"] not in CASH: insn[d["visit"]] += 1
+            if d["billed"] > 0: charges[d["visit"]].append(d["billed"])
+        gaps = []
+        for (pn, svc), encs in done.items():
+            g = len(encs) - have.get((pn, svc), 0)
+            if g <= 0: continue
+            med = statistics.median(charges[svc]) if charges[svc] else 0
+            kind = "Support / cash / complimentary" if SUPPORT.search(svc) else ("Normally billed to insurance" if alln[svc] and insn[svc] / alln[svc] >= 0.5 else "No claims on file for this service")
+            gaps.append(dict(patient=shown[pn], visit=svc, done=len(encs), claims=have.get((pn, svc), 0), gap=g, kind=kind, med=med, value=g * med if kind.startswith("Normally") else 0,
+                             encs=", ".join(str(e) for e in sorted(encs)), certain="All of these visits" if have.get((pn, svc), 0) == 0 else f"{g} of these {len(encs)} visits"))
+        order = {"Normally billed to insurance": 0, "No claims on file for this service": 1, "Support / cash / complimentary": 2}
+        gaps.sort(key=lambda d: (order[d["kind"]], -d["value"], -d["gap"]))
+        w = wb.create_sheet("Visits without claim")
+        gcols = [("Patient", "patient", 26), ("Service", "visit", 30), ("Type of service", "kind", 30), ("Completed visits (13.07)", "done", 12), ("Claims (361.05)", "claims", 10),
+                 ("Visits without a claim", "gap", 12), ("Which ones", "certain", 22), ("Typical charge", "med", 12), ("Estimated value", "value", 13), ("Encounter IDs of the completed visits", "encs", 70)]
+        for j, (h, _, wd) in enumerate(gcols, 1):
+            x = w.cell(row=1, column=j, value=h); x.font = head; x.fill = fill; x.alignment = Alignment(wrap_text=True, vertical="center"); w.column_dimensions[get_column_letter(j)].width = wd
+        for i, d in enumerate(gaps, 2):
+            for j, (_, k, _) in enumerate(gcols, 1):
+                x = w.cell(row=i, column=j, value=d[k])
+                if k in ("med", "value"): x.number_format = '$#,##0'
+        w.freeze_panes = "C2"; w.auto_filter.ref = f"A1:{get_column_letter(len(gcols))}{max(len(gaps) + 1, 2)}"
+        tot = collections.Counter(); val = 0
+        for d in gaps: tot[d["kind"]] += d["gap"]; val += d["value"]
+        r0 = s.max_row + 1
+        for off, (lbl, n, amt, what) in enumerate([
+                ("Visits without claim: normally billed to insurance", tot["Normally billed to insurance"], val, "Completed visits (Check Out / IV Locked in report 13.07) with no claim in 361.05 for the same patient and service. Amount = count x typical charge, at fee schedule."),
+                ("Visits without claim: service with no claims on file", tot["No claims on file for this service"], "", "Services that never appear in the claim report at all. Billing should say whether they are billable."),
+                ("Visits without claim: support / cash / complimentary", tot["Support / cash / complimentary"], "", "Vitals, laser, cash add-ons, blood draws, semaglutide and similar. No insurance claim is expected.")]):
+            for j, v in enumerate((lbl, n, amt, what), 1):
+                x = s.cell(row=r0 + off, column=j, value=v)
+                if j == 3 and isinstance(v, (int, float)): x.number_format = '$#,##0'
+        s.cell(row=r0 + 4, column=1, value="Report 13.07 carries no dates, so the match is by patient and service count, not visit by visit. Use the encounter IDs to open the visits in eCW.")
+        gap_note = f", visits without claim {sum(tot.values())} ({tot['Normally billed to insurance']} normally billed to insurance, about ${val:,.0f} at fee schedule)"
     wb.save(a.out)
-    print(f"wrote {a.out}: unlocked {len(unlocked)}, unbilled {len(unbilled)}, cash no charge {len(cash0)}, not paid {len(notpaid)} (${sum(d['bal'] for d in notpaid):,.0f})")
+    print(f"wrote {a.out}: unlocked {len(unlocked)}, unbilled {len(unbilled)}, cash no charge {len(cash0)}, not paid {len(notpaid)} (${sum(d['bal'] for d in notpaid):,.0f}){gap_note}")
 
 if __name__ == "__main__":
     main()
