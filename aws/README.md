@@ -91,6 +91,9 @@ bash aws/add_user.sh person@helixona.com another@helixona.com
 Each person receives an e-mail with a temporary password, chooses their own on first sign-in and, with the
 default settings, registers an authenticator app for the second step.
 
+The sign-in page gets Helixona's logo and colours from `aws/login-style.json` (the last step of `deploy.sh`).
+If that step fails, the sign-in page keeps the plain AWS look and still works.
+
 Running `deploy.sh` again later is how updates are applied. It never overwrites the figures already in the
 bucket.
 

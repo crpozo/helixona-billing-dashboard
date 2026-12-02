@@ -155,6 +155,35 @@ for f in data.js checks.js finance.js; do
   else aws s3 cp --quiet "$f" "s3://$BUCKET/site/$f"; echo "   $f: seeded from the repository"; fi
 done
 
+# ---- 6. the look of the sign-in page: Helixona's logo and colours instead of the plain AWS page ----
+# Every step is checked. If one fails, the sign-in page stays as it was (plain but working): the switch to the
+# styled pages is the last thing that happens, and only once the style is in place.
+style_sign_in() {
+  local pool client id
+  pool=$(out UserPoolId) && [ -n "$pool" ] && [ "$pool" != "None" ] || return 1
+  client=$(aws cognito-idp list-user-pool-clients --user-pool-id "$pool" --query 'UserPoolClients[0].ClientId' --output text) || return 1
+  python3 - > build/login-assets.json <<'PY' || return 1
+import base64, json
+logo = base64.b64encode(open("logo-on-light.png", "rb").read()).decode()
+print(json.dumps([{"Category": "FORM_LOGO", "ColorMode": "LIGHT", "Extension": "PNG", "Bytes": logo}]))
+PY
+  id=$(aws cognito-idp describe-managed-login-branding-by-client --user-pool-id "$pool" --client-id "$client" \
+         --query 'ManagedLoginBranding.ManagedLoginBrandingId' --output text 2>/dev/null || true)
+  if [ -n "$id" ] && [ "$id" != "None" ]; then
+    aws cognito-idp update-managed-login-branding --user-pool-id "$pool" --managed-login-branding-id "$id" \
+      --settings file://aws/login-style.json --assets file://build/login-assets.json >/dev/null || return 1
+  else
+    aws cognito-idp create-managed-login-branding --user-pool-id "$pool" --client-id "$client" \
+      --settings file://aws/login-style.json --assets file://build/login-assets.json >/dev/null || {
+        echo "   Helixona's style was not accepted (reason above); using the standard modern style instead."
+        aws cognito-idp create-managed-login-branding --user-pool-id "$pool" --client-id "$client" --use-cognito-provided-values >/dev/null || return 1; }
+  fi
+  aws cognito-idp update-user-pool-domain --domain "${COGNITO_PREFIX:-$STACK-${ACCOUNT: -6}}" --user-pool-id "$pool" --managed-login-version 2 >/dev/null || return 1
+}
+say "Styling the sign-in page"
+if style_sign_in; then echo "   done"
+else echo "   The sign-in page keeps its plain look for now (reason above). Signing in works the same."; fi
+
 say "Done"
 cat <<MSG
 Dashboard      $(out DashboardUrl)
