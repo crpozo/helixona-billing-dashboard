@@ -90,7 +90,7 @@ def main():
     out += ['', '1. WHAT WAS BILLED LAST WEEK', '']
     pts = D.get('patientsByWeek', {}).get(wk)
     charged = [c for c in W if c[M['billed']] > 0]
-    out.append(f'{n(W)} encounters' + (f', {pts} patients' if pts else '') + f', {usd(billed(W))} billed on {n(charged)} of them.')
+    out.append(f'{n(W)} claims' + (f', {pts} patients' if pts else '') + f', {usd(billed(W))} billed on {n(charged)} of them.')
     byp = collections.defaultdict(lambda: [0, 0.0])
     for c in charged: byp[payer(c)][0] += int(c[M['claims']]); byp[payer(c)][1] += c[M['billed']]
     out += ['', 'By insurance company:']; out.append(col([(k, (f'{v[0]} claim' + ('s' if v[0] != 1 else '')), usd(v[1])) for k, v in sorted(byp.items(), key=lambda x: -x[1][1])], [34, 12, 12]))
@@ -188,16 +188,28 @@ def main():
     oldopen_billed = [c for c in oldopen if c[M['billed']] > 0]
     if not ow: out.append(f'Older encounters still in an open status: {n(oldopen)}, of which {n(oldopen_billed)} were billed anyway ({usd(billed(oldopen_billed))}), so most of that is status hygiene in eCW rather than unbilled work.')
     # 5 volume
-    out += ['', '5. VOLUME OF TREATMENTS, WEEK OVER WEEK (encounters, all statuses except cancelled and no-show)', '']
+    out += ['', '5. VOLUME OF TREATMENTS, WEEK OVER WEEK (claims in eCW by date of service, cancelled and no-show left out)', '']
     fams = [f for f, _ in MODALITY] + ['Other']
     cnt = {w: collections.Counter() for w in weeks5}
     for c in live:
         if c[K['week']] in cnt: cnt[c[K['week']]][mod_of(visit(c))] += int(c[M['claims']])
     used = [f for f in fams if any(cnt[w][f] for w in weeks5)]
     hdr = ('Week of', 'Total', 'All IVs') + tuple(used)
-    rows = [hdr] + [(fmt_week(w)[:6], sum(cnt[w].values()), sum(cnt[w][f] for f in IV_FAMS)) + tuple(cnt[w][f] for f in used) for w in weeks5]
+    rows = [hdr] + [(fmt_week(w)[:6].strip() + ('*' if w in weeks5[-2:] else ''), sum(cnt[w].values()), sum(cnt[w][f] for f in IV_FAMS)) + tuple(cnt[w][f] for f in used) for w in weeks5]
     out.append(col(rows, [9, 7, 9] + [max(len(f), 6) + 2 for f in used]))
     out.append('IVs = Mito Boost, Foundational Flow, Vitamin C, EBOO and other infusions. Columns are eCW visit types grouped by modality; the dashboard shows every visit type separately.')
+    out.append('* This table counts claims in eCW report 361.05, not appointments. A claim exists only once the visit note is locked, so the latest weeks are incomplete and rise as the notes are locked.')
+    bts = (D.get('visits') or {}).get('byTypeStatus')
+    if bts:
+        OPEN = ('IV Complete', 'IV in session', 'Check-In'); iv_open = collections.Counter(); eboo_open = 0
+        for vt, sts in bts.items():
+            fam = mod_of(vt)
+            if fam not in IV_FAMS or re.search(r'cash add on', vt, re.I): continue
+            for st in OPEN:
+                if fam == 'EBOO': eboo_open += sts.get(st, 0)
+                else: iv_open[st] += sts.get(st, 0)
+        if sum(iv_open.values()) or eboo_open:
+            out.append(f'In the eCW schedule report (13.07 of {D["visits"]["asOf"]}, all dates) {sum(iv_open.values())} IV visits were attended but their note is not locked (' + ', '.join(f'{k} {v}' for k, v in iv_open.most_common()) + f'), plus {eboo_open} EBOO sessions. Most of them have no claim, so they are missing from this table and have not been billed.')
     out += ['', 'Carlos', '']
     text = '\n'.join(out)
     path = a.out or os.path.join(ROOT, 'reports', f'weekly_{wk}.md')

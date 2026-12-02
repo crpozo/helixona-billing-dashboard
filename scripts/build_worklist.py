@@ -3,7 +3,8 @@
 
 Usage: python3 scripts/build_worklist.py "361.05 - ... Detail.xlsx" --out worklist.xlsx [--as-of YYYY-MM-DD] [--visits "13.07 - Visit Counts.xlsx"]
 Sheets: Unlocked claims, Unbilled claims, Cash no charge, Not paid, Summary; with --visits also Visits without claim
-(completed visits in eCW 13.07 that have no claim in 361.05 for the same patient and service).
+(completed visits in eCW 13.07 that have no claim in 361.05 for the same patient and service) and Not locked, no claim
+(visits attended but left in IV Complete / IV in session / Check-In, so no claim was created). --prev-visits flags the new ones.
 The output contains patient information: keep it out of the repository and out of the public dashboard.
 """
 import argparse, collections, datetime, re, statistics, sys
@@ -15,7 +16,7 @@ LOCKED = {"IV Locked", "Check Out"}; CASH = {"Patient", "Self-Pay"}
 lab = lambda s: str(s or "").split(" : ")[-1].strip()
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits")
+    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
     a = ap.parse_args()
     ws = openpyxl.load_workbook(a.xlsx, read_only=True, data_only=True).worksheets[0]
     rows = list(ws.iter_rows(values_only=True))
@@ -84,10 +85,13 @@ def main():
         vrows = list(openpyxl.load_workbook(a.visits, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
         vh = next(i for i, r in enumerate(vrows) if "Visit Status" in r and "Visit Count" in r); VH = list(vrows[vh])
         vp, vs_, vt, ve = VH.index("Patient Name"), VH.index("Visit Status"), VH.index("Visit Type"), VH.index("Encounter ID")
-        done = collections.defaultdict(list); shown = {}
+        done = collections.defaultdict(list); shown = {}; openv = collections.defaultdict(list)
+        OPEN = ("IV Complete", "IV in session", "Check-In")
         for r in vrows[vh + 1:]:
             if r[vs_] and r[vt] and lab(r[vs_]) in LOCKED:
                 done[(norm(r[vp]), lab(r[vt]))].append(r[ve]); shown[norm(r[vp])] = str(r[vp]).strip()
+            elif r[vs_] and r[vt] and lab(r[vs_]) in OPEN:
+                openv[(norm(r[vp]), lab(r[vt]))].append((r[ve], lab(r[vs_]))); shown[norm(r[vp])] = str(r[vp]).strip()
         have = collections.Counter((norm(d["patient"]), d["visit"]) for d in claims if d["vstatus"] in LOCKED)
         charges = collections.defaultdict(list); insn = collections.Counter(); alln = collections.Counter()
         for d in claims:
@@ -114,6 +118,35 @@ def main():
                 x = w.cell(row=i, column=j, value=d[k])
                 if k in ("med", "value"): x.number_format = '$#,##0'
         w.freeze_panes = "C2"; w.auto_filter.ref = f"A1:{get_column_letter(len(gcols))}{max(len(gaps) + 1, 2)}"
+        # Attended but not locked: claims on file are matched to locked visits first, then to the oldest open ones.
+        prev = None
+        if a.prev_visits:
+            prows = list(openpyxl.load_workbook(a.prev_visits, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
+            ph = next(i for i, r in enumerate(prows) if "Visit Status" in r and "Visit Count" in r); PH = list(prows[ph])
+            prev = {r[PH.index("Encounter ID")]: lab(r[PH.index("Visit Status")]) for r in prows[ph + 1:] if r[PH.index("Visit Status")]}
+        IVRX = re.compile(r"mito|foundational flow|vit c|eboo|essential amino|cellular boost|core restore|chelation|mast cell|detox prime|hydration|iron blend|migraine|myers|nad", re.I)
+        have_all = collections.Counter((norm(d["patient"]), d["visit"]) for d in live)
+        opens = []
+        for (pn, svc), lst in openv.items():
+            spare = max(0, have_all.get((pn, svc), 0) - len(done.get((pn, svc), [])))
+            for enc, st in sorted(lst)[spare:]:
+                kind = "Cash add-on" if re.search(r"cash add on", svc, re.I) else "EBOO" if re.search(r"eboo", svc, re.I) else "IV" if IVRX.search(svc) else "Support / cash / complimentary" if SUPPORT.search(svc) else "Other visit"
+                med = statistics.median(charges[svc]) if charges[svc] else 0
+                opens.append(dict(patient=shown[pn], visit=svc, vstatus=st, enc=enc, kind=kind, med=med,
+                                  new=("" if prev is None else "New this week" if enc not in prev else f"Was {prev[enc]}" if prev[enc] != st else "")))
+        korder = {"IV": 0, "EBOO": 1, "Other visit": 2, "Cash add-on": 3, "Support / cash / complimentary": 4}
+        opens.sort(key=lambda d: (korder[d["kind"]], 0 if d["new"] else 1, -d["enc"]))
+        w = wb.create_sheet("Not locked, no claim")
+        ocols = [("Patient", "patient", 26), ("Service", "visit", 30), ("Visit status in eCW", "vstatus", 16), ("Encounter ID", "enc", 12), ("Type", "kind", 28), ("Typical charge", "med", 12), ("Change since previous export", "new", 26)]
+        for j, (h, _, wd) in enumerate(ocols, 1):
+            x = w.cell(row=1, column=j, value=h); x.font = head; x.fill = fill; x.alignment = Alignment(wrap_text=True, vertical="center"); w.column_dimensions[get_column_letter(j)].width = wd
+        for i, d in enumerate(opens, 2):
+            for j, (_, k, _) in enumerate(ocols, 1):
+                x = w.cell(row=i, column=j, value=d[k])
+                if k == "med": x.number_format = '$#,##0'
+        w.freeze_panes = "C2"; w.auto_filter.ref = f"A1:{get_column_letter(len(ocols))}{max(len(opens) + 1, 2)}"
+        ok = collections.Counter(d["kind"] for d in opens); oval = sum(d["med"] for d in opens if d["kind"] == "IV")
+        onew = collections.Counter(d["kind"] for d in opens if d["new"])
         tot = collections.Counter(); val = 0
         for d in gaps: tot[d["kind"]] += d["gap"]; val += d["value"]
         r0 = s.max_row + 1
@@ -124,8 +157,16 @@ def main():
             for j, v in enumerate((lbl, n, amt, what), 1):
                 x = s.cell(row=r0 + off, column=j, value=v)
                 if j == 3 and isinstance(v, (int, float)): x.number_format = '$#,##0'
-        s.cell(row=r0 + 4, column=1, value="Report 13.07 carries no dates, so the match is by patient and service count, not visit by visit. Use the encounter IDs to open the visits in eCW.")
-        gap_note = f", visits without claim {sum(tot.values())} ({tot['Normally billed to insurance']} normally billed to insurance, about ${val:,.0f} at fee schedule)"
+        for off, (lbl, n, amt, what) in enumerate([
+                ("Not locked, no claim: IV visits", ok["IV"], oval, "IV visits left in IV Complete / IV in session / Check-In with no claim. eCW creates the claim when the note is locked, so these are not billed. Amount = typical charge at fee schedule."),
+                ("Not locked, no claim: EBOO sessions", ok["EBOO"], "", "EBOO sessions never locked. No claim exists for them."),
+                ("Not locked, no claim: other visits", ok["Other visit"] + ok["Cash add-on"] + ok["Support / cash / complimentary"], "", "Office visits, add-ons and support services in the same situation.")], 5):
+            for j, v in enumerate((lbl, n, amt, what), 1):
+                x = s.cell(row=r0 + off, column=j, value=v)
+                if j == 3 and isinstance(v, (int, float)): x.number_format = '$#,##0'
+        s.cell(row=r0 + 9, column=1, value="Report 13.07 carries no dates, so the match is by patient and service count, not visit by visit. Use the encounter IDs to open the visits in eCW.")
+        gap_note = (f", visits without claim {sum(tot.values())} ({tot['Normally billed to insurance']} normally billed to insurance, about ${val:,.0f} at fee schedule)"
+                    f", not locked and no claim {len(opens)} (IV {ok['IV']} worth about ${oval:,.0f}, EBOO {ok['EBOO']}, other {len(opens) - ok['IV'] - ok['EBOO']}; new this week: IV {onew['IV']}, EBOO {onew['EBOO']})")
     wb.save(a.out)
     print(f"wrote {a.out}: unlocked {len(unlocked)}, unbilled {len(unbilled)}, cash no charge {len(cash0)}, not paid {len(notpaid)} (${sum(d['bal'] for d in notpaid):,.0f}){gap_note}")
 

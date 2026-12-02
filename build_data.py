@@ -138,10 +138,15 @@ def build_visits(path, as_of=None):
             if k != "kept": v[M.index(k)] += n
         return dict(d)
     by_status = agg(lambda r: status_label(r[c["st"]]))
+    bts = collections.defaultdict(collections.Counter)
+    for r in recs:
+        if kind(r[c["st"]]) == "kept": bts[visit_label(r[c["vt"]])][status_label(r[c["st"]])] += int(r[c["n"]])
     return {"source": "13.07 - Visit Counts", "asOf": as_of or datetime.date.today().isoformat(), "measures": M,
             "total": agg(lambda r: "all")["all"], "patients": len({r[c["pat"]] for r in recs}),
             "byStatus": by_status, "statusKind": {status_label(r[c["st"]]): kind(r[c["st"]]) for r in recs},
-            "byType": agg(lambda r: visit_label(r[c["vt"]]))}
+            "byType": agg(lambda r: visit_label(r[c["vt"]])),
+            # appointments that were kept, by visit type and status: shows visits attended but never locked (no claim yet)
+            "byTypeStatus": {k: dict(v) for k, v in bts.items()}}
 
 
 def build_denials(path, as_of=None):
