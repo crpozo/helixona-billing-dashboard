@@ -1,3 +1,6 @@
 *.xlsx
 checks.json
 bank_detail.json
+build/
+aws/config.env
+__pycache__/

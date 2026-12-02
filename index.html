@@ -194,6 +194,10 @@ footer{color:var(--muted);font-size:12.5px;margin-top:40px;max-width:90ch;line-h
 .empty{color:var(--muted);padding:30px;text-align:center}
 .toggle{margin-top:14px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--ink);background:none;border:none;border-bottom:1px solid var(--gold-2);cursor:pointer;padding:0 0 2px;font-family:inherit}
 button.ghost.gold{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
+/* links added to the header when the page is served from the private (signed-in) site */
+a.ghost{border:1px solid var(--gold-2);color:var(--gold);border-radius:10px;padding:7px 14px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;text-decoration:none;white-space:nowrap}
+a.ghost:hover{background:rgba(212,183,122,.14)}
+.hdr-right{flex-wrap:wrap;justify-content:flex-end}
 button.ghost.gold:hover{background:#dcc48f}
 .modal-bg{position:fixed;inset:0;background:rgba(5,5,5,.55);z-index:40;display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto}
 .modal-bg.open{display:flex}
@@ -233,6 +237,7 @@ button.ghost.gold:hover{background:#dcc48f}
   .hdr-right{width:100%;justify-content:space-between;gap:8px}
   .meta{display:none}
   button.ghost{padding:8px 12px;font-size:10.5px;letter-spacing:.1em}
+  a.ghost{padding:8px 12px;font-size:10.5px;letter-spacing:.1em}
   .filters{position:static;padding:14px 0 16px;margin-bottom:20px;gap:10px}
   .filters label{flex:1 1 calc(50% - 5px);min-width:0}
   .filters select{min-width:0;width:100%}
@@ -1859,6 +1864,20 @@ button.ghost.gold:hover{background:#dcc48f}
   let rt; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(render,200); });
   render();
   makeCollapsible();
+})();
+</script>
+<script>
+/* Private site only (the copy served behind sign-in on AWS): links to upload reports, download the worklist and sign out.
+   On the public static copy there is no /api, so nothing is requested and nothing is added. */
+(function(){
+  if(location.protocol==='file:'||/github\.io$/.test(location.hostname)) return;
+  fetch('api/status',{credentials:'same-origin',cache:'no-store'}).then(function(r){ if(!r.ok||!/json/.test(r.headers.get('content-type')||'')) throw 0; return r.json(); }).then(function(s){
+    var box=document.querySelector('.hdr-right'), before=document.getElementById('themeBtn'); if(!box) return;
+    var add=function(text,href,title){ var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
+    add('Upload reports','upload','Drop the eCW exports here to refresh the dashboard');
+    if(s.worklist) add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.');
+    add('Sign out','logout');
+  }).catch(function(){});
 })();
 </script>
 </body>

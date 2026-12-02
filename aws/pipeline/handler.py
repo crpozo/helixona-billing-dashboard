@@ -1,0 +1,334 @@
+"""Turns the report files staff upload into the dashboard's data, and sends the Monday email.
+
+What starts it
+  a file lands in  s3://<bucket>/inbox/     -> refresh
+  every morning (schedule)                  -> refresh                          {"mode": "refresh"}
+  Monday morning (schedule)                 -> refresh, then the weekly email   {"mode": "weekly"}
+
+Where things live in the bucket
+  inbox/            files just uploaded, waiting to be read
+  current/          the latest accepted file of each kind (claims.xlsx, visits.xlsx, aging.xlsx, denials.xlsx)
+  archive/<kind>/   every file that was accepted, by date
+  pending/          files that are recognised but not processed yet (bank statements, QuickBooks)
+  rejected/         files that could not be recognised
+  site/             what the dashboard serves: index.html, data.js, checks.js ...
+  private/          patient-level files for signed-in users only (worklist.xlsx)
+  reports/          the weekly emails that were sent
+  status.json       when the data was last refreshed and from which files
+
+The files in inbox/, current/, archive/ and private/ contain patient information. data.js and checks.js do not:
+the scripts in scripts/ keep only totals.
+"""
+import datetime, json, os, re, shutil, subprocess, sys, time, traceback, urllib.error, urllib.request
+
+import boto3
+from botocore.exceptions import ClientError
+
+BUCKET = os.environ["DATA_BUCKET"]
+SCRIPTS = os.environ.get("SCRIPTS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+WORK = os.environ.get("WORK_DIR", "/tmp/work")
+TZ_NAME = os.environ.get("TZ_NAME", "America/Los_Angeles")
+S3 = boto3.client("s3", endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None)    # the override is only used by the local demo
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOCK = "locks/pipeline"
+REPORT_KINDS = ("claims", "aging", "visits", "denials")     # the four eCW reports build_data.py understands
+LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "denials": "eCW 36.22 denials",
+         "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss"}
+
+
+def local_now():
+    try:
+        import zoneinfo
+        return datetime.datetime.now(zoneinfo.ZoneInfo(TZ_NAME))
+    except Exception:
+        return datetime.datetime.now(datetime.timezone.utc)
+
+
+def run(*args, env=None):
+    """Runs one of the repository's scripts, the same ones a person runs by hand, so both ways give the same numbers."""
+    path = os.pathsep.join(x for x in (HERE, os.environ.get("PYTHONPATH", "")) if x)     # openpyxl is packaged next to this file
+    r = subprocess.run([sys.executable, *args], capture_output=True, text=True, cwd=WORK, env={**os.environ, **(env or {}), "PYTHONPATH": path})
+    if r.returncode:
+        print("SCRIPT FAILED", os.path.basename(args[0]), (r.stderr or r.stdout)[-3000:])      # full detail stays in the log
+        last = ((r.stderr or r.stdout).strip().splitlines() or ["no output"])[-1]
+        raise RuntimeError(f"{os.path.basename(args[0])}: {last[:200]}")       # goes to the log, not to the screen
+    return r.stdout
+
+
+def exists(key):
+    try:
+        S3.head_object(Bucket=BUCKET, Key=key); return True
+    except ClientError:
+        return False
+
+
+def fetch(key, path):
+    try:
+        S3.download_file(BUCKET, key, path); return True
+    except ClientError:
+        return False
+
+
+def load_js(path, var):
+    with open(path, encoding="utf-8") as f: s = f.read()
+    i = s.index(var + " = ") + len(var) + 3
+    return json.loads(s[i:s.rindex(";")])
+
+
+# ---------- one run at a time ----------
+def acquire_lock(wait_seconds=540):
+    """Several files uploaded together start several runs. Only one works; the others wait and then find nothing left to do."""
+    deadline = time.time() + wait_seconds
+    while True:
+        try:
+            S3.put_object(Bucket=BUCKET, Key=LOCK, Body=str(time.time()).encode(), IfNoneMatch="*")
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] not in ("PreconditionFailed", "ConditionalRequestConflict", "412", "409"):
+                raise
+        try:   # a lock older than 20 minutes belongs to a run that died
+            age = time.time() - S3.head_object(Bucket=BUCKET, Key=LOCK)["LastModified"].timestamp()
+            if age > 1200:
+                S3.delete_object(Bucket=BUCKET, Key=LOCK); continue
+        except ClientError:
+            continue
+        if time.time() > deadline:
+            return False
+        time.sleep(10)
+
+
+def release_lock():
+    try: S3.delete_object(Bucket=BUCKET, Key=LOCK)
+    except ClientError: pass
+
+
+# ---------- recognising a file by what is inside it, not by its name ----------
+def classify(path):
+    low = path.lower()
+    if low.endswith(".pdf"): return "bank_statement"
+    if low.endswith(".json"):
+        try:
+            with open(path, encoding="utf-8") as f: d = json.load(f)
+            return "checks" if isinstance(d, dict) and isinstance(d.get("rows"), list) and d["rows"] else "unknown"
+        except Exception:
+            return "unknown"
+    if low.endswith(".xlsx"):
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            seen, first = set(), []
+            for i, row in enumerate(wb.worksheets[0].iter_rows(values_only=True)):
+                if i >= 15: break
+                vals = [str(c).strip() for c in row if c is not None]
+                first.append(vals); seen.update(vals)
+            wb.close()
+        except Exception:
+            return "unknown"
+        if {"Claim No", "Payer Name", "Billed Charge"} <= seen: return "claims"
+        if {"Claim Amount", "Balance"} <= seen: return "aging"
+        if {"Visit Count", "Locked Visits"} <= seen: return "visits"
+        if "Denial Count" in seen: return "denials"
+        if any(v and v[0] in ("Profit and Loss", "Profit & Loss") for v in first[:5]): return "quickbooks_pl"
+    return "unknown"
+
+
+def checks_feed(messages):
+    """Optional: read the insurance-checks feed straight from its server. A refusal is reported, never worked around."""
+    url = os.environ.get("CHECKS_FEED_URL", "").strip()
+    if not url: return None
+    path = os.path.join(WORK, "in", "checks_feed.json")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=60) as r, open(path, "wb") as f:
+            f.write(r.read())
+    except urllib.error.HTTPError as e:
+        messages.append(f"The checks server answered {e.code}; the checks on the dashboard were not refreshed."); return None
+    except Exception as e:
+        messages.append(f"The checks server could not be reached ({type(e).__name__}); the checks on the dashboard were not refreshed."); return None
+    if classify(path) != "checks":
+        messages.append("The checks server did not return the expected data; the checks on the dashboard were not refreshed."); return None
+    return path
+
+
+def refresh(event):
+    shutil.rmtree(WORK, ignore_errors=True); os.makedirs(os.path.join(WORK, "in"))
+    now = local_now(); today = now.date().isoformat(); messages = []
+    try: previous = json.loads(S3.get_object(Bucket=BUCKET, Key="status.json")["Body"].read())
+    except ClientError: previous = {}
+    sources = previous.get("sources", {})
+    have_data = fetch("site/data.js", os.path.join(WORK, "data.js"))
+    have_checks = fetch("site/checks.js", os.path.join(WORK, "checks.js"))
+    changed = set()
+
+    data_js = os.path.join(WORK, "data.js"); checks_js = os.path.join(WORK, "checks.js")
+
+    def build(js, var, *args):
+        """Runs a build script over js. If the script fails or writes something unreadable, js is put back as it was."""
+        keep = js + ".keep"
+        if os.path.exists(js): shutil.copy(js, keep)
+        try:
+            run(*args, "--out", js); load_js(js, var)
+        except Exception:
+            if os.path.exists(keep): shutil.copy(keep, js)
+            elif os.path.exists(js): os.remove(js)
+            raise
+
+    for _ in range(3):      # a second look catches files that finished uploading while the first batch was being read
+        listing = S3.list_objects_v2(Bucket=BUCKET, Prefix="inbox/").get("Contents", [])
+        items = sorted((o for o in listing if not o["Key"].endswith("/")), key=lambda o: o["LastModified"])
+        if not items: break
+        batch, newest, failed = [], {}, set()
+        for o in items:
+            name = os.path.basename(o["Key"]); path = os.path.join(WORK, "in", name)
+            S3.download_file(BUCKET, o["Key"], path)
+            kind = classify(path)
+            try: by = S3.head_object(Bucket=BUCKET, Key=o["Key"]).get("Metadata", {}).get("uploaded-by", "")
+            except ClientError: by = ""
+            info = {"file": re.sub(r"^\d{8}T\d{6}_", "", name), "received": o["LastModified"].astimezone(now.tzinfo).strftime("%Y-%m-%d %H:%M"), "by": by}
+            batch.append((o["Key"], name, kind, info))
+            if kind in REPORT_KINDS or kind == "checks": newest[kind] = (path, info)     # the latest file of each kind wins
+
+        for k in REPORT_KINDS:      # the claim report first: the other three are added on top of it
+            if k not in newest: continue
+            path, info = newest[k]
+            if k != "claims" and not have_data:
+                failed.add(k); messages.append(f"{info['file']}: upload the claim report (361.05) first, then this file again."); continue
+            script = os.path.join(SCRIPTS, "build_data.py")
+            args = [script, path] if k == "claims" else [script, "--" + k, path, "--reports-as-of", info["received"][:10]]
+            try:
+                build(data_js, "window.BILLING_DATA", *args)
+            except Exception as e:
+                print("NOT READ", k, e)
+                failed.add(k); messages.append(f"{info['file']}: recognised as {LABEL[k]} but it could not be read. The dashboard keeps the previous figures. Export the report from eCW again and upload it.")
+                continue
+            have_data = True; changed.update(("data", k)); sources[k] = info
+            S3.upload_file(path, BUCKET, f"current/{k}.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
+        if "checks" in newest:
+            path, info = newest["checks"]
+            try:
+                build(checks_js, "window.CHECKS_DATA", os.path.join(SCRIPTS, "build_checks.py"), path)
+                have_checks = True; changed.add("checks"); sources["checks"] = info
+            except Exception as e:
+                print("NOT READ checks", e)
+                failed.add("checks"); messages.append(f"{info['file']}: recognised as the {LABEL['checks']} but it could not be read. The checks on the dashboard were not changed.")
+
+        for key, name, kind, info in batch:     # every file leaves the inbox, whatever happened to it
+            if kind in failed:
+                dest = f"rejected/{name}"
+            elif kind in REPORT_KINDS or kind == "checks":
+                dest = f"archive/{kind}/{name}"
+            elif kind in ("bank_statement", "quickbooks_pl"):
+                dest = f"pending/{kind}/{name}"; sources[kind] = {**info, "note": "received, not read automatically yet"}
+                messages.append(f"{info['file']}: recognised as a {LABEL[kind]}. It is stored, but this kind of file is not read automatically yet.")
+            else:
+                dest = f"rejected/{name}"
+                messages.append(f"{info['file']}: not recognised as one of the reports the dashboard uses. Nothing was changed.")
+            S3.copy_object(Bucket=BUCKET, Key=dest, CopySource={"Bucket": BUCKET, "Key": key}, ServerSideEncryption="AES256", MetadataDirective="COPY")
+            S3.delete_object(Bucket=BUCKET, Key=key)
+
+    if "Records" not in event:        # scheduled run: also try the checks server, if one is configured
+        feed = checks_feed(messages)
+        if feed:
+            try:
+                build(checks_js, "window.CHECKS_DATA", os.path.join(SCRIPTS, "build_checks.py"), feed)
+                have_checks = True; changed.add("checks"); sources["checks"] = {"file": "checks server", "received": now.strftime("%Y-%m-%d %H:%M"), "by": "schedule"}
+            except Exception as e:
+                print("NOT READ checks feed", e)
+                messages.append("The data from the checks server could not be read; the checks on the dashboard were not refreshed.")
+
+    js = {"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"}
+    if "data" in changed: S3.upload_file(data_js, BUCKET, "site/data.js", ExtraArgs=js)
+    if "checks" in changed: S3.upload_file(checks_js, BUCKET, "site/checks.js", ExtraArgs=js)
+
+    if changed & {"claims", "visits"}:      # the patient-level worklist, for signed-in users only
+        claims = os.path.join(WORK, "claims.xlsx"); visits = os.path.join(WORK, "visits.xlsx")
+        if fetch("current/claims.xlsx", claims):
+            try:
+                args = [os.path.join(SCRIPTS, "build_worklist.py"), claims, "--out", os.path.join(WORK, "worklist.xlsx")]
+                if fetch("current/visits.xlsx", visits): args += ["--visits", visits]
+                run(*args)
+                S3.upload_file(os.path.join(WORK, "worklist.xlsx"), BUCKET, "private/worklist.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
+            except Exception as e:
+                messages.append(f"The worklist workbook could not be rebuilt ({str(e)[:160]}). The dashboard figures are not affected.")
+
+    dates = {}
+    if have_data:
+        D = load_js(data_js, "window.BILLING_DATA")
+        dates = {"claims": D.get("asOf"), "aging": (D.get("aging") or {}).get("asOf"), "visits": (D.get("visits") or {}).get("asOf"),
+                 "denials": (D.get("denials") or {}).get("asOf"), "bank": (D.get("bank") or {}).get("lastDate")}
+    if have_checks:
+        dates["checks"] = (load_js(checks_js, "window.CHECKS_DATA").get("reconciledAt") or "")[:10]
+    status = {"refreshedAt": now.strftime("%Y-%m-%d %H:%M"), "timezone": TZ_NAME, "changed": sorted(changed), "dataThrough": dates,
+              "sources": sources, "messages": messages[-20:], "worklist": exists("private/worklist.xlsx")}
+    if changed or messages or not previous:     # a quiet scheduled run leaves the last status as it is
+        S3.put_object(Bucket=BUCKET, Key="status.json", Body=json.dumps(status, indent=1).encode(), ContentType="application/json", CacheControl="no-store", ServerSideEncryption="AES256")
+    return {"changed": sorted(changed), "messages": messages, "dataThrough": dates, "haveData": have_data}
+
+
+def weekly(event):
+    """The Monday email for the last full Monday-to-Sunday week. Sent once per week, even if the schedule fires twice."""
+    today = local_now().date()
+    monday = event.get("week") or (today - datetime.timedelta(days=today.weekday() + 7)).isoformat()
+    marker = f"reports/weekly_{monday}.sent"
+    if exists(marker) and not event.get("force"):
+        return {"week": monday, "sent": False, "reason": "already sent"}
+    if not os.path.exists(os.path.join(WORK, "data.js")):
+        raise RuntimeError("There is no data.js to report from.")
+    md = os.path.join(WORK, f"weekly_{monday}.md")
+    env = {k: os.environ[k] for k in ("HELIXONA_REPORT_TO", "HELIXONA_DASHBOARD_URL") if os.environ.get(k)}
+    run(os.path.join(SCRIPTS, "weekly_report.py"), "--week", monday, "--data-dir", WORK, "--out", md, env=env)
+    html = run(os.path.join(SCRIPTS, "report_to_html.py"), md)
+    lines = html.split("\n"); to, subject, i = [], None, 0
+    while i < len(lines) and re.match(r"^(To|Subject):", lines[i]):
+        k, v = lines[i].split(":", 1)
+        if k == "To": to = [x.strip() for x in v.split(",") if x.strip()]
+        else: subject = v.strip()
+        i += 1
+    body = "\n".join(lines[i:]).strip()
+    if not to or not subject: raise RuntimeError("The report has no recipients or no subject.")
+    out = {"week": monday, "to": to, "subject": subject}
+    if event.get("dryRun"):
+        out.update(sent=False, reason="dry run")
+    else:
+        ses = boto3.client("sesv2", region_name=os.environ.get("SES_REGION") or None)
+        r = ses.send_email(FromEmailAddress=os.environ["SES_FROM"], Destination={"ToAddresses": to},
+                           Content={"Simple": {"Subject": {"Data": subject}, "Body": {"Html": {"Data": body}}}})
+        out.update(sent=True, messageId=r["MessageId"])
+        S3.put_object(Bucket=BUCKET, Key=marker, Body=json.dumps(out).encode(), ServerSideEncryption="AES256")
+    S3.upload_file(md, BUCKET, f"reports/weekly_{monday}.md", ExtraArgs={"ContentType": "text/plain; charset=utf-8", "ServerSideEncryption": "AES256"})
+    S3.put_object(Bucket=BUCKET, Key=f"reports/weekly_{monday}.html", Body=body.encode("utf-8"), ContentType="text/html; charset=utf-8", ServerSideEncryption="AES256")
+    return out
+
+
+def alert(subject, text):
+    to = [x.strip() for x in os.environ.get("ALERT_TO", "").split(",") if x.strip()]
+    if not to or not os.environ.get("SES_FROM"): return
+    try:
+        boto3.client("sesv2", region_name=os.environ.get("SES_REGION") or None).send_email(
+            FromEmailAddress=os.environ["SES_FROM"], Destination={"ToAddresses": to},
+            Content={"Simple": {"Subject": {"Data": subject}, "Body": {"Text": {"Data": text}}}})
+    except Exception as e:
+        print("ALERT NOT SENT", repr(e))
+
+
+def handler(event, context=None):
+    event = event or {}
+    mode = event.get("mode") or "refresh"
+    if not acquire_lock(int(os.environ.get("LOCK_WAIT_SECONDS", "540"))):
+        if mode == "weekly":        # a skipped refresh is harmless; a skipped Monday e-mail is not, so somebody is told
+            alert("Helixona dashboard: the Monday e-mail was not sent", "Another refresh was still running when the Monday e-mail was due, so it was not sent. "
+                  "Start it by hand from the Lambda console (function ending in -pipeline) with the test event {\"mode\": \"weekly\"}.")
+            raise RuntimeError("The Monday e-mail was not sent: another run held the lock.")
+        return {"mode": mode, "skipped": "another run is still working"}
+    try:
+        out = {"mode": mode, "refresh": refresh(event)}
+        if mode == "weekly":
+            out["weekly"] = weekly(event)
+        print(json.dumps(out))
+        return out
+    except Exception as e:
+        print("ERROR", traceback.format_exc())
+        alert("Helixona dashboard: the data refresh failed", f"The job that refreshes the dashboard ({mode}) stopped with an error ({type(e).__name__}) at {local_now():%Y-%m-%d %H:%M}.\n\n"
+              "The dashboard keeps showing the last good data. The detail is in the function's log in CloudWatch; it is not included here because it can quote the uploaded files.")
+        raise
+    finally:
+        release_lock()

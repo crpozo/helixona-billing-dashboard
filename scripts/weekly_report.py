@@ -11,6 +11,9 @@ import argparse, collections, datetime, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 RECIPIENTS = ['tom@helixona.com', 'cassandra@helixona.com', 'vignesh@helixona.com', 'karina@helixona.com', 'shibani@helixona.com', 'carlos@mindfultech.ec']
 DASHBOARD = 'https://crpozo.github.io/helixona-billing-dashboard/'
+# The scheduled job in AWS sets these instead of editing the file.
+if os.environ.get('HELIXONA_REPORT_TO'): RECIPIENTS = [x.strip() for x in os.environ['HELIXONA_REPORT_TO'].split(',') if x.strip()]
+if os.environ.get('HELIXONA_DASHBOARD_URL'): DASHBOARD = os.environ['HELIXONA_DASHBOARD_URL']
 MODALITY = [('Mito Boost', r'^(mini )?mito'), ('Foundational Flow', r'foundational flow'), ('Vitamin C IV', r'vit c'), ('EBOO', r'eboo'),
             ('Other IVs', r'essential amino|cellular boost|core restore|chelation|mast cell|detox prime|hydration|iron blend|iv cash add on|migraine|myers|nad'),
             ('Erchonia Laser', r'erchonia|laser'), ('Trigger Point', r'trigger point'), ('Acupuncture', r'acupuncture'), ('Chiropractic', r'chiro'),
@@ -37,9 +40,10 @@ def col(rows, widths):
     return '\n'.join('  ' + ''.join(str(c).ljust(w) if i == 0 else str(c).rjust(w) for i, (c, w) in enumerate(zip(r, widths))) for r in rows)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--week'); ap.add_argument('--out'); a = ap.parse_args()
-    D = load_js(os.path.join(ROOT, 'data.js'), 'window.BILLING_DATA')
-    CK = load_js(os.path.join(ROOT, 'checks.js'), 'window.CHECKS_DATA') if os.path.exists(os.path.join(ROOT, 'checks.js')) else None
+    ap = argparse.ArgumentParser(); ap.add_argument('--week'); ap.add_argument('--out'); ap.add_argument('--data-dir', default=ROOT, help='folder that holds data.js and checks.js')
+    a = ap.parse_args(); DIR = a.data_dir
+    D = load_js(os.path.join(DIR, 'data.js'), 'window.BILLING_DATA')
+    CK = load_js(os.path.join(DIR, 'checks.js'), 'window.CHECKS_DATA') if os.path.exists(os.path.join(DIR, 'checks.js')) else None
     K = {k: i for i, k in enumerate(D['keys'])}; M = {m: len(D['keys']) + i for i, m in enumerate(D['measures'])}
     dims = D['dims']; cells = D['cells']
     today = datetime.date.today()
