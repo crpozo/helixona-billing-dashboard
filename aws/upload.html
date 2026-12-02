@@ -49,7 +49,7 @@ th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute
 </style>
 </head>
 <body>
-<div class="top"><div><img src="logo-on-dark.png" alt="Helixona"><h1>Upload reports</h1><a href="/">Back to the dashboard</a></div></div>
+<div class="top"><div><img src="logo-on-dark.png" alt="Helixona"><h1>Upload reports</h1><a href="/">Back to the dashboard</a><a href="/logout">Sign out</a></div></div>
 <main>
   <section class="card">
     <h2>Drop the reports here</h2>
@@ -95,6 +95,15 @@ th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute
       var ms=document.getElementById('msgs'); ms.innerHTML=''; (s.messages||[]).forEach(function(m){ var li=document.createElement('li'), sp=document.createElement('span'); sp.textContent=m; li.append(sp); ms.append(li); });
     }).catch(function(){ document.getElementById('when').textContent='The status could not be read. Try again in a moment.'; }); }
   document.getElementById('again').addEventListener('click',status); status();
+  // Signed out after a period without activity, like the dashboard.
+  fetch('/api/auth/session',{credentials:'same-origin',cache:'no-store'}).then(function(r){ if(r.status===401){ location.href='/login?next=%2Fupload'; throw 0; } return r.json(); }).then(function(me){
+    var idle=(me.idleTimeoutSeconds||900)*1000, last=Date.now(), told=Date.now();
+    ['pointerdown','pointermove','keydown','wheel','scroll','touchstart','drop'].forEach(function(ev){ addEventListener(ev,function(){ last=Date.now(); },{passive:true,capture:true}); });
+    setInterval(function(){ var now=Date.now();
+      if(now-last>=idle){ location.href='/logout?reason=idle'; return; }
+      if(last>told&&now-told>=Math.min(240000,idle/3)){ told=now; fetch('/api/auth/session',{credentials:'same-origin',cache:'no-store'}).then(function(r){ if(r.status===401) location.href='/login?reason=expired&next=%2Fupload'; }).catch(function(){}); }
+    },15000);
+  }).catch(function(){});
 })();
 </script>
 </body>

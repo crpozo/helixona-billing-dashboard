@@ -5,17 +5,14 @@ Description: >-
 
 # What this creates
 #   - one private bucket that holds everything (uploaded reports, the dashboard files, the weekly e-mails)
-#   - a sign-in directory (Cognito): only people an administrator adds can get in
-#   - a load balancer with HTTPS that signs every visitor in before anything is shown
-#   - two small functions: one serves the pages, one processes the reports and sends the e-mail
+#   - a load balancer with HTTPS and a firewall in front of it
+#   - two small functions: one shows the sign-in screen and serves the pages to people who signed in, one processes
+#     the reports and sends the e-mail
+#   - a small table that holds the open sessions
+# People sign in with the Helixona account they already have for the Helixona AI Assistant: this stack creates no
+# accounts of its own, it only reads that directory (AuthPoolId).
 #   - two schedules in California time: a daily refresh and the Monday e-mail (off until switched on)
 # Nothing in the bucket is public. The stack name must be lowercase (it is part of the bucket's name).
-
-Metadata:
-  cfn-lint:
-    config:
-      ignore_checks:
-        - W1011   # the two optional sign-in secrets are NoEcho parameters; the load balancer needs them as plain values
 
 Parameters:
   DomainName:
@@ -36,20 +33,32 @@ Parameters:
     Default: 0.0.0.0/0
     Description: Who can reach the sign-in page. Everyone by default; set the office address (x.x.x.x/32) to limit it to the office network
     AllowedPattern: '^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$'
-  CognitoDomainPrefix:
+  AuthPoolId:
     Type: String
-    Description: Name of the sign-in page address (must be unique in the region)
-    AllowedPattern: '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
-  RequireMfa:
+    Description: The directory of Helixona accounts people sign in with (the Assistant's Cognito user pool), for example us-east-1_AbCdEfGhI
+    AllowedPattern: '^[a-z0-9-]+_[A-Za-z0-9]+$'
+  AuthPoolRegion:
     Type: String
-    Default: 'true'
-    AllowedValues: ['true', 'false']
-    Description: Ask every user for a code from an authenticator app as well as the password
+    Default: us-east-1
+    Description: Region of that directory
+  AuthClientId:
+    Type: String
+    Description: The registration of this dashboard in that directory (deploy.sh creates it)
+    AllowedPattern: '^[A-Za-z0-9]+$'
+  AllowedGroups:
+    Type: String
+    Default: dashboard
+    Description: Groups of the directory whose members may open the dashboard, separated by commas. Empty lets in everyone who can sign in
   SessionSeconds:
     Type: String
     Default: '28800'
     AllowedPattern: '^[0-9]{3,6}$'
-    Description: Seconds before a signed-in person is asked to sign in again (28800 is eight hours)
+    Description: Seconds after which a signed-in person is asked to sign in again whatever they are doing (28800 is eight hours)
+  SessionIdleSeconds:
+    Type: String
+    Default: '900'
+    AllowedPattern: '^[0-9]{3,6}$'
+    Description: Seconds without any activity after which a session ends (900 is fifteen minutes, the same as the Assistant)
   ArtifactBucket:
     Type: String
     Description: Bucket where deploy.sh put the code of the two functions
@@ -81,46 +90,8 @@ Parameters:
     Type: String
     Default: ''
     Description: Optional address of the insurance-checks feed, read on the daily refresh
-  SharedIssuer:
-    Type: String
-    Default: ''
-    Description: >-
-      One account for everything. To sign people in with the accounts of an existing directory (the Helixona AI
-      Assistant's), its issuer address, for example https://cognito-idp.us-east-1.amazonaws.com/us-east-1_AbCdEfGhI.
-      deploy.sh fills these four in. Empty gives the dashboard its own separate accounts
-  SharedDomain:
-    Type: String
-    Default: ''
-    Description: Host of that directory's sign-in pages, for example name.auth.us-east-1.amazoncognito.com
-  SharedClientId:
-    Type: String
-    Default: ''
-    Description: The app client created for this dashboard in that directory
-  SharedClientSecret:
-    Type: String
-    Default: ''
-    NoEcho: true
-  AllowedGroups:
-    Type: String
-    Default: ''
-    Description: Groups of the directory whose members may open the dashboard, separated by commas. Empty lets in everyone who can sign in
-  EntraTenantId:
-    Type: String
-    Default: ''
-    Description: Optional, own accounts only. Microsoft 365 tenant ID, to offer "sign in with Microsoft"
-  EntraClientId:
-    Type: String
-    Default: ''
-  EntraClientSecret:
-    Type: String
-    Default: ''
-    NoEcho: true
 
 Conditions:
-  SharedSignIn: !Not [!Equals [!Ref SharedClientId, '']]
-  OwnSignIn: !Equals [!Ref SharedClientId, '']
-  UseEntra: !And [!Equals [!Ref SharedClientId, ''], !Not [!Equals [!Ref EntraClientId, '']]]
-  MfaRequired: !Equals [!Ref RequireMfa, 'true']
   HasAlert: !Not [!Equals [!Ref AlertTo, '']]
   HasSesRegion: !Not [!Equals [!Ref SesRegion, '']]
   WeeklyOn: !Equals [!Ref WeeklyEmail, enabled]
@@ -196,90 +167,6 @@ Resources:
               Bool:
                 'aws:SecureTransport': 'false'
 
-  # ---------- sign-in ----------
-  # Either the dashboard signs people in with an existing directory (SharedSignIn: nothing is created here, the
-  # load balancer talks to that directory), or it gets a directory of its own (the four resources below).
-  UserPool:
-    Type: AWS::Cognito::UserPool
-    Condition: OwnSignIn
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      UserPoolName: !Sub '${AWS::StackName}-users'
-      DeletionProtection: ACTIVE
-      UsernameAttributes: [email]
-      UsernameConfiguration:
-        CaseSensitive: false
-      AutoVerifiedAttributes: [email]
-      AdminCreateUserConfig:
-        AllowAdminCreateUserOnly: true
-        InviteMessageTemplate:
-          EmailSubject: Your access to the Helixona dashboard
-          EmailMessage: !Sub >-
-            You have been given access to the Helixona company overview.
-            Open https://${DomainName} and sign in with {username} and this temporary password: {####}
-            You will be asked to choose your own password the first time.
-      Policies:
-        PasswordPolicy:
-          MinimumLength: 12
-          RequireLowercase: true
-          RequireUppercase: true
-          RequireNumbers: true
-          RequireSymbols: false
-          TemporaryPasswordValidityDays: 7
-      MfaConfiguration: !If [MfaRequired, 'ON', OPTIONAL]
-      EnabledMfas: [SOFTWARE_TOKEN_MFA]
-      AccountRecoverySetting:
-        RecoveryMechanisms:
-          - Name: verified_email
-            Priority: 1
-
-  UserPoolDomain:
-    Type: AWS::Cognito::UserPoolDomain
-    Condition: OwnSignIn
-    Properties:
-      Domain: !Ref CognitoDomainPrefix
-      UserPoolId: !Ref UserPool
-
-  EntraProvider:
-    Type: AWS::Cognito::UserPoolIdentityProvider
-    Condition: UseEntra
-    Properties:
-      UserPoolId: !Ref UserPool
-      ProviderName: Microsoft
-      ProviderType: OIDC
-      ProviderDetails:
-        client_id: !Ref EntraClientId
-        client_secret: !Ref EntraClientSecret
-        attributes_request_method: GET
-        oidc_issuer: !Sub 'https://login.microsoftonline.com/${EntraTenantId}/v2.0'
-        authorize_scopes: openid email profile
-      AttributeMapping:
-        email: email
-        username: sub
-
-  UserPoolClient:
-    Type: AWS::Cognito::UserPoolClient
-    Condition: OwnSignIn
-    Properties:
-      UserPoolId: !Ref UserPool
-      ClientName: !Sub '${AWS::StackName}-load-balancer'
-      GenerateSecret: true
-      AllowedOAuthFlowsUserPoolClient: true
-      AllowedOAuthFlows: [code]
-      AllowedOAuthScopes: [openid, email, profile]
-      CallbackURLs:
-        - !Sub 'https://${DomainName}/oauth2/idpresponse'
-      LogoutURLs:
-        - !Sub 'https://${DomainName}/'
-      SupportedIdentityProviders: !If
-        - UseEntra
-        - [COGNITO, !Ref EntraProvider]
-        - [COGNITO]
-      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
-      PreventUserExistenceErrors: ENABLED
-      EnableTokenRevocation: true
-
   # ---------- the front door ----------
   LoadBalancerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
@@ -341,33 +228,7 @@ Resources:
       Certificates:
         - CertificateArn: !Ref CertificateArn
       DefaultActions:
-        - !If
-          - SharedSignIn
-          - Type: authenticate-oidc
-            Order: 1
-            AuthenticateOidcConfig:
-              Issuer: !Ref SharedIssuer
-              AuthorizationEndpoint: !Sub 'https://${SharedDomain}/oauth2/authorize'
-              TokenEndpoint: !Sub 'https://${SharedDomain}/oauth2/token'
-              UserInfoEndpoint: !Sub 'https://${SharedDomain}/oauth2/userInfo'
-              ClientId: !Ref SharedClientId
-              ClientSecret: !Ref SharedClientSecret
-              OnUnauthenticatedRequest: authenticate
-              Scope: openid email
-              SessionCookieName: AWSELBAuthSessionCookie
-              SessionTimeout: !Ref SessionSeconds
-          - Type: authenticate-cognito
-            Order: 1
-            AuthenticateCognitoConfig:
-              UserPoolArn: !GetAtt UserPool.Arn
-              UserPoolClientId: !Ref UserPoolClient
-              UserPoolDomain: !Ref UserPoolDomain
-              OnUnauthenticatedRequest: authenticate
-              Scope: openid email
-              SessionCookieName: AWSELBAuthSessionCookie
-              SessionTimeout: !Ref SessionSeconds
         - Type: forward
-          Order: 2
           TargetGroupArn: !Ref SiteTargetGroup
 
   HttpListener:
@@ -383,7 +244,103 @@ Resources:
             Port: '443'
             StatusCode: HTTP_301
 
-  # ---------- the function that serves the pages ----------
+  # ---------- firewall: the sign-in screen is reachable by anyone, so floods and known-bad traffic stop here ----------
+  Firewall:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: !Ref AWS::StackName
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: !Ref AWS::StackName
+      Rules:
+        - Name: SignInRateLimitPerIp        # at most 100 sign-in requests from one address in five minutes
+          Priority: 10
+          Action:
+            Block: {}
+          Statement:
+            RateBasedStatement:
+              Limit: 100
+              AggregateKeyType: IP
+              ScopeDownStatement:
+                ByteMatchStatement:
+                  SearchString: /api/auth/
+                  FieldToMatch:
+                    UriPath: {}
+                  PositionalConstraint: STARTS_WITH
+                  TextTransformations:
+                    - Priority: 0
+                      Type: NONE
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: SignInRateLimitPerIp
+        - Name: RateLimitPerIp              # and at most 2000 requests of any kind
+          Priority: 20
+          Action:
+            Block: {}
+          Statement:
+            RateBasedStatement:
+              Limit: 2000
+              AggregateKeyType: IP
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: RateLimitPerIp
+        - Name: AWSManagedRulesAmazonIpReputationList
+          Priority: 30
+          OverrideAction:
+            None: {}
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesAmazonIpReputationList
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: AWSManagedRulesAmazonIpReputationList
+        - Name: AWSManagedRulesKnownBadInputsRuleSet
+          Priority: 40
+          OverrideAction:
+            None: {}
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesKnownBadInputsRuleSet
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: AWSManagedRulesKnownBadInputsRuleSet
+
+  FirewallOnLoadBalancer:
+    Type: AWS::WAFv2::WebACLAssociation
+    Properties:
+      ResourceArn: !Ref LoadBalancer
+      WebACLArn: !GetAtt Firewall.Arn
+
+  # ---------- open sessions (who is signed in right now) and the count of recent sign-in attempts ----------
+  SessionTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ---------- the function that shows the sign-in screen and serves the pages ----------
   SiteLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -423,12 +380,20 @@ Resources:
                 Effect: Allow
                 Action: s3:PutObject
                 Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/inbox/*'
+              - Sid: KeepTheSessions
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+                Resource: !GetAtt SessionTable.Arn
+              - Sid: AskTheDirectoryAboutAnAccount   # its own registration's secret, and whether an account is still enabled and in the group
+                Effect: Allow
+                Action: [cognito-idp:DescribeUserPoolClient, cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser]
+                Resource: !Sub 'arn:${AWS::Partition}:cognito-idp:${AuthPoolRegion}:${AWS::AccountId}:userpool/${AuthPoolId}'
 
   SiteFunction:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-site'
-      Description: Serves the Helixona dashboard to signed-in users
+      Description: Sign-in screen and pages of the Helixona dashboard
       Runtime: python3.13
       Handler: handler.handler
       Architectures: [x86_64]
@@ -444,10 +409,13 @@ Resources:
         Variables:
           DATA_BUCKET: !Sub '${AWS::StackName}-data-${AWS::AccountId}'
           SITE_URL: !Sub 'https://${DomainName}'
-          COGNITO_DOMAIN: !If [SharedSignIn, !Ref SharedDomain, !Sub '${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com']
-          COGNITO_CLIENT_ID: !If [SharedSignIn, !Ref SharedClientId, !Ref UserPoolClient]
+          AUTH_POOL_ID: !Ref AuthPoolId
+          AUTH_POOL_REGION: !Ref AuthPoolRegion
+          AUTH_CLIENT_ID: !Ref AuthClientId
           ALLOWED_GROUPS: !Ref AllowedGroups
-          SESSION_COOKIE: AWSELBAuthSessionCookie
+          SESSION_TABLE: !Ref SessionTable
+          SESSION_IDLE_SECONDS: !Ref SessionIdleSeconds
+          SESSION_ABSOLUTE_SECONDS: !Ref SessionSeconds
 
   SiteInvokePermission:
     Type: AWS::Lambda::Permission
@@ -644,10 +612,7 @@ Outputs:
     Value: !GetAtt LoadBalancer.DNSName
   BucketName:
     Value: !Ref DataBucket
-  UserPoolId:
-    Condition: OwnSignIn
-    Value: !Ref UserPool
   SignIn:
-    Value: !If [SharedSignIn, !Sub 'accounts of ${SharedIssuer}', 'its own accounts']
+    Value: !Sub 'Helixona accounts of ${AuthPoolId}; groups allowed: ${AllowedGroups}'
   PipelineFunctionName:
     Value: !Ref PipelineFunction

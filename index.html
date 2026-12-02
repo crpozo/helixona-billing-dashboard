@@ -1867,16 +1867,26 @@ button.ghost.gold:hover{background:#dcc48f}
 })();
 </script>
 <script>
-/* Private site only (the copy served behind sign-in on AWS): links to upload reports, download the worklist and sign out.
-   On the public static copy there is no /api, so nothing is requested and nothing is added. */
+/* Private site only (the copy served behind sign-in on AWS): links to upload reports, download the worklist and sign out,
+   and automatic sign-out after a period without activity. On the public static copy nothing is requested or added. */
 (function(){
   if(location.protocol==='file:'||/github\.io$/.test(location.hostname)) return;
-  fetch('api/status',{credentials:'same-origin',cache:'no-store'}).then(function(r){ if(!r.ok||!/json/.test(r.headers.get('content-type')||'')) throw 0; return r.json(); }).then(function(s){
-    var box=document.querySelector('.hdr-right'), before=document.getElementById('themeBtn'); if(!box) return;
-    var add=function(text,href,title){ var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
+  var json=function(r){ if(!r.ok||!/json/.test(r.headers.get('content-type')||'')) throw 0; return r.json(); };
+  var opts={credentials:'same-origin',cache:'no-store'};
+  fetch('api/auth/session',opts).then(json).then(function(me){
+    var box=document.querySelector('.hdr-right'), before=document.getElementById('themeBtn');
+    var add=function(text,href,title){ if(!box) return; var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
     add('Upload reports','upload','Drop the eCW exports here to refresh the dashboard');
-    if(s.worklist) add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.');
-    add('Sign out','logout');
+    fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); } }).catch(function(){});
+    add('Sign out','logout','Signed in as '+(me.email||''));
+    // While someone is using the page the session is kept open; after the idle time the page signs out by itself.
+    var idle=(me.idleTimeoutSeconds||900)*1000, last=Date.now(), told=Date.now();
+    ['pointerdown','pointermove','keydown','wheel','scroll','touchstart'].forEach(function(ev){ addEventListener(ev,function(){ last=Date.now(); },{passive:true,capture:true}); });
+    setInterval(function(){
+      var now=Date.now();
+      if(now-last>=idle){ location.href='logout?reason=idle'; return; }
+      if(last>told&&now-told>=Math.min(240000,idle/3)){ told=now; fetch('api/auth/session',opts).then(function(r){ if(r.status===401) location.href='login?reason=expired'; }).catch(function(){}); }
+    },15000);
   }).catch(function(){});
 })();
 </script>

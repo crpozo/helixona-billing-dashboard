@@ -1,28 +1,29 @@
 # The dashboard on Helixona's AWS account
 
-This folder puts the company overview inside Helixona's own AWS account instead of a public page and a
-scheduled assistant session:
+This folder runs the company overview inside Helixona's own AWS account:
 
-- **Private, with one account for everything.** The dashboard is only shown after signing in, and people sign in
-  with the account they already have for the Helixona AI Assistant (ai.helixona.com): same e-mail, same password,
-  same authenticator app. Nothing in storage is public.
+- **One account for everything.** People sign in with the account they already have for the Helixona AI Assistant
+  (ai.helixona.com): same e-mail, same password, same authenticator app. The sign-in screen has the Assistant's look.
+- **Private.** Nothing is shown or downloadable without signing in, and only members of the `dashboard` group get in.
 - **Refreshes itself.** Staff drop the eCW exports on an upload page; about two minutes later the figures are current.
 - **Monday e-mail from AWS.** The same weekly report, sent by a schedule in California time.
 
-Status: the code is complete and tested on a laptop against a simulated AWS (see [What has been tested](#what-has-been-tested)).
-**It has not been deployed yet.** Deploying needs someone with administrator access to the AWS account.
+Status: created in Helixona's account on 2 Dec 2026 at `dashboard.helixona.com`. See
+[What has been tested](#what-has-been-tested) for what is and is not confirmed on the real account.
 
 ## How it works
 
 ```
- staff browser ──HTTPS──▶ load balancer ──sign-in (Cognito)──▶ "site" function ──▶ private bucket
-                                                                                     ▲      │
- upload page ── file goes straight into the bucket's inbox ──────────────────────────┘      │ a new file starts
-                                                                                            ▼
- schedule: every day 5:00 am, Mondays 7:40 am (California) ──────────────▶ "pipeline" function
-                                                                             runs scripts/build_data.py etc.
-                                                                             writes data.js, the worklist,
-                                                                             sends the Monday e-mail (SES)
+ browser ──HTTPS──▶ firewall ▶ load balancer ▶ "site" function ───────────────▶ private bucket
+                                                 │  sign-in screen                 ▲      │
+                                                 │  checks the account with ──▶ the Assistant's directory of accounts
+                                                 └─ open sessions (table)          │      │
+ upload page ── file goes straight into the bucket's inbox ───────────────────────┘      │ a new file starts
+                                                                                          ▼
+ schedule: every day 5:00 am, Mondays 7:40 am (California) ────────────▶ "pipeline" function
+                                                                           runs scripts/build_data.py etc.
+                                                                           writes data.js, the worklist,
+                                                                           sends the Monday e-mail (SES)
 ```
 
 The pipeline runs the same scripts in `scripts/` that have been run by hand until now, so the numbers are
@@ -47,8 +48,37 @@ What is in the bucket:
 | `current/`, `archive/` | the latest and all earlier accepted reports | yes |
 | `private/worklist.xlsx` | the workbook with detail by patient, for signed-in users | yes |
 | `site/` | the pages and `data.js` / `checks.js` | no, totals only |
+| `site/public/` | the sign-in screen, its fonts and logo: the only folder served without signing in | no |
 | `reports/` | the weekly e-mails that were sent | no, totals only |
 | `pending/`, `rejected/` | files not processed (rejected ones are deleted after 30 days) | possibly |
+
+## Signing in
+
+The dashboard has its own sign-in screen, built to match the Assistant's (`aws/public/login.html`), and its own
+server-side check (`aws/site/auth.py`, a port of the Assistant's `auth/password.ts` and `auth/session.ts`):
+
+- e-mail and password go to the dashboard's server, which checks them with the Assistant's directory (Amazon
+  Cognito, `helixona-prod-users`); then the authenticator code. First-time steps (replace the temporary password,
+  set up the authenticator with a QR code) and "forgot your password" work here too;
+- **having an account is not enough**: only members of the groups in `ALLOWED_GROUPS` (`dashboard` by default) get
+  a session. Anyone else is told their account is correct but has no access to the company overview;
+- a session ends after 15 minutes without activity and after 8 hours at the latest, and "Sign out" really ends it;
+- every ten minutes an open session is checked against the directory: disabling the account in the Assistant, or
+  removing it from the group, closes the dashboard within ten minutes;
+- sign-ins, failed attempts, downloads of the worklist and uploads are written to the function's log
+  (`/aws/lambda/helixona-dashboard-site`), without passwords or codes.
+
+It is the same account, not a shared session: being signed in to the Assistant does not sign you in here.
+
+Give people access:
+
+```bash
+bash aws/add_user.sh person@helixona.com another@helixona.com
+```
+
+This adds each person to the group. Someone who has no account yet gets one first in the Assistant
+(ai.helixona.com → Administration → Users). `bash aws/add_user.sh --list` shows who has access and
+`bash aws/add_user.sh --remove person@helixona.com` takes it away without touching the rest of their account.
 
 ## Before deploying
 
@@ -58,12 +88,11 @@ What is in the bucket:
    counts once the agreement is in place. This is a decision for Helixona's compliance owner, not a technical step.
 2. **An address**, for example `dashboard.helixona.com`, and someone who can add two DNS records for it.
 3. **The SES sender** already used for the Monday e-mail, in the same account.
-4. **Who gets access.** A list of e-mail addresses of people who have a Helixona AI Assistant account. Having an
-   account is not enough to open the dashboard: each person is added to the `dashboard` group (see below).
+4. **The Assistant's directory in the same AWS account** (it is: `helixona-prod-users`, us-east-1).
 
-## Deploying
+## Deploying and updating
 
-From [AWS CloudShell](https://console.aws.amazon.com/cloudshell) in the account, region us-west-2:
+From [AWS CloudShell](https://console.aws.amazon.com/cloudshell) in Helixona's account. The first time:
 
 ```bash
 git clone https://github.com/crpozo/helixona-billing-dashboard.git
@@ -73,37 +102,17 @@ git clone https://github.com/crpozo/helixona-billing-dashboard.git
 cd helixona-billing-dashboard && cp aws/config.example.env aws/config.env
 ```
 
-Fill in `aws/config.env` (at least the address and the sender; each setting is explained in the file), then:
+Fill in `aws/config.env` (at least the address and the sender; each setting is explained in the file). After that,
+and every time there is something new to apply:
 
 ```bash
-bash aws/deploy.sh
+cd ~/helixona-billing-dashboard && git pull && bash aws/deploy.sh
 ```
 
-The script first shows which AWS account it is signed in to and asks before creating anything. It can also be run
-from your own computer if the AWS command line tool there is signed in to Helixona's account with administrator
-rights. The first run requests the certificate and prints one DNS record to add; it stops there. A few minutes after
-the record exists, run the same command again. That run creates everything (about five minutes) and ends by
-printing the second DNS record (the address → the load balancer) and the next steps.
-
-Give people access:
-
-```bash
-bash aws/add_user.sh person@helixona.com another@helixona.com
-```
-
-This adds each person to the group that may open the dashboard. They sign in with their Helixona AI Assistant
-account; nothing new to remember. Someone who has no account yet gets one first in the Assistant
-(ai.helixona.com → Administration → Users). `bash aws/add_user.sh --list` shows who has access and
-`bash aws/add_user.sh --remove person@helixona.com` takes it away without touching the rest of their account.
-Anyone else who signs in sees a page saying their account has no access to the company overview.
-
-The last step of `deploy.sh` gives the dashboard's sign-in page Helixona's logo and colours
-(`aws/login-classic.css`, or `aws/login-style.json` where the directory uses the newer pages). Only the
-dashboard's own sign-in page is styled; the Assistant's is not touched. If that step fails, the sign-in page keeps
-the plain AWS look and still works.
-
-Running `deploy.sh` again later is how updates are applied. It never overwrites the figures already in the
-bucket.
+The script shows which AWS account it is signed in to and asks before changing anything. The very first run
+requests the certificate and prints one DNS record to add; it stops there until the record exists. It never
+overwrites the figures already in the bucket. In the Assistant's directory it only adds the dashboard's own
+registration and the `dashboard` group; it changes nothing about the Assistant.
 
 ### Switching the Monday e-mail over
 
@@ -130,40 +139,29 @@ The job records each week it has sent, so a second run for the same week does no
 - **Worklist:** the "Worklist" button in the dashboard header downloads the workbook with patient detail.
 - **If a refresh fails:** the address in `ALERT_TO` gets a short e-mail (no file contents); the detail is in
   CloudWatch Logs under `/aws/lambda/helixona-dashboard-pipeline`. The dashboard keeps the last good data.
-- **Taking access away:** `bash aws/add_user.sh --remove person@helixona.com`. Disabling the person in the
-  Assistant's Administration page closes everything at once; an open dashboard session ends within the hour.
 
 ## Cost
 
-Roughly 25–30 USD a month, almost all of it the load balancer and its two public addresses. The functions,
-storage, sign-in and e-mail are cents at this volume.
+Roughly 35 USD a month: the load balancer and its two public addresses (about 25), the firewall (about 8), and
+cents for the functions, storage, session table and e-mail at this volume.
 
 ## Security choices, in short
 
-- Sign-in is required for every page and file; the load balancer enforces it before anything reaches the code.
-- One directory of accounts for every Helixona tool (the Assistant's): created by an administrator only, with a
-  password and an authenticator-app code. The dashboard is registered there as one more application and only
-  lets in members of the groups in `ALLOWED_GROUPS` (`dashboard` by default), so not everyone who uses the
-  Assistant sees billing, finance or the worklist. Sessions end after eight hours; "Sign out" ends them earlier.
-- `SHARED_POOL_NAME=` (empty) in the config gives the dashboard separate accounts of its own instead.
+- The function is the only thing that can read the bucket, and it serves nothing but the sign-in screen without a
+  valid session. The session cookie is a random id signed by the server; it is not readable by page scripts and the
+  table stores only its hash.
+- Sign-in requests must come from the site's own page, are limited per address (in the function and again in the
+  firewall), and answer the same for a wrong password and an unknown account.
 - The bucket blocks all public access, encrypts everything, refuses unencrypted connections and keeps earlier
-  versions for 90 days. Deleting the stack does **not** delete the bucket or the user directory.
+  versions for 90 days. Deleting the stack does **not** delete the bucket.
 - Uploads go from the browser straight into the bucket through a one-time form that only accepts one file,
   up to 60 MB, into the inbox.
 - E-mails (the weekly report and failure alerts) contain totals only, never patient detail.
 - `ALLOWED_CIDR` can limit the site to the office's network address.
 
-**Sign in with Microsoft 365 (optional, separate accounts only, not exercised yet).** The template can add it
-(`ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, secret exported as `ENTRA_CLIENT_SECRET`). Two things to know first:
-with it, *any* account allowed by the Microsoft app registration can sign in, so access must be limited there
-("Assignment required" on the enterprise application, and only the right people assigned); and the app
-registration must send the `email` claim. Its redirect address is
-`https://<prefix>.auth.us-west-2.amazoncognito.com/oauth2/idpresponse`. Treat this path as untested until
-someone has tried it against the real tenant.
-
 ## What has been tested
 
-On a laptop, against a simulated AWS (moto), with made-up reports:
+On a laptop, against a simulated AWS (moto) and a stand-in for the directory of accounts, with made-up reports:
 
 ```bash
 python3 -m pip install "moto[server]" openpyxl boto3
@@ -173,20 +171,26 @@ python3 -m pip install "moto[server]" openpyxl boto3
 python3 -m unittest discover -s aws/tests -v
 ```
 
-- the site function: pages, files, the 1 MB limit, refusal of anything outside the allowed folders, the
-  upload form, sign-out;
+- nobody gets a page, a file or the worklist without a session; forged, altered or expired cookies are refused;
+- sign-in: password then code, wrong password, unknown account, an account outside the group, first-time
+  password and authenticator setup, forgot password, too many attempts, nothing secret in the log or the table;
+- sessions: inactivity, the eight-hour limit, sign-out, and closing when the account is disabled, deleted or
+  removed from the group, or when the directory cannot be asked;
 - the pipeline: each of the four reports, a claim counted once even when the export has several rows for it,
   a broken file next to a good one, an unknown file, one run at a time, the Monday e-mail sent exactly once;
-- in a real browser (`python3 aws/tests/local_demo.py`): dashboard, upload, refresh, worklist download;
+- in a real browser (`python3 aws/tests/local_demo.py`): every step of the sign-in screen, the dashboard, upload,
+  refresh, worklist download, automatic sign-out after inactivity;
 - the real 29 Nov 2026 exports, run privately through the pipeline, reproduce the published `data.js`
   cell for cell;
-- `template.yaml` passes `cfn-lint`; `deploy.sh` and `add_user.sh` were rehearsed against the simulator.
+- every call to the directory is checked against AWS's own definition of the service; `template.yaml` passes
+  `cfn-lint`; `deploy.sh` and `add_user.sh` were rehearsed against the simulator.
 
-The stack was first created in Helixona's account on 2 Dec 2026 (separate accounts at that point): the address,
-certificate, load balancer and redirect to the sign-in page were checked from outside.
+On the real account, checked from outside: the address, certificate and load balancer answer, and nothing is served
+without signing in.
 
-Not yet confirmed on the real account: a complete sign-in through the Assistant's directory, the group check with
-real tokens, the styled sign-in page, real SES sending from the function's role, and the Microsoft 365 option.
+Not yet confirmed on the real account: a complete sign-in against the real directory (the stand-in follows the
+Assistant's working code, but it is a stand-in), the firewall and session table as created by the template, and
+real SES sending from the function's role. Expect to fix small things when these first run for real.
 
 ## Not in this stage
 
@@ -194,3 +198,4 @@ real tokens, the styled sign-in page, real SES sending from the function's role,
 - The insurance-checks feed: its server currently asks for a PIN. Once it can be read by the pipeline
   (`CHECKS_FEED_URL`), the daily run picks it up. Until then, upload its JSON export on the upload page.
 - Pulling the reports out of eCW automatically.
+- A single shared session with the Assistant (signing in once for both).

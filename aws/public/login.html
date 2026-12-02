@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Helixona Company Overview</title>
+<style>
+/* Same visual identity as the Helixona Assistant's sign-in (its brand.css and styles.css): black canvas with a gold
+   glow, white serif headline, wide-tracked uppercase labels, champagne button with a gold outline. */
+@font-face{font-family:"Playfair Display";font-style:normal;font-weight:400;font-display:swap;src:url("/public/fonts/playfair-display-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Playfair Display";font-style:normal;font-weight:600;font-display:swap;src:url("/public/fonts/playfair-display-latin-600-normal.woff2") format("woff2")}
+:root{--black:#000;--primary:#d6b981;--primary-hover:#e6cc98;--primary-text:#121212;--accent:#c9a227;--accent-soft:#f1d6a0;--link:#d6b981;--ink:#f4f1ea;--muted:#a9a394;
+  --surface:#151515;--line:#2a2823;--line-gold:rgba(214,185,129,.35);--danger:#ff8a80;--danger-bg:#3b1d1a;--warn-bg:#2f2710;--warn-text:#f1d6a0;--tracking:.18em;
+  --glow:radial-gradient(ellipse 70% 55% at 50% 62%,rgba(201,162,39,.34),rgba(201,162,39,.08) 45%,transparent 72%);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;--heading:"Playfair Display",Georgia,"Times New Roman",serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--black);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:var(--link)}
+h1,h2{margin:0 0 .5rem;line-height:1.25;font-family:var(--heading);font-weight:500;color:#fff}
+.login{min-height:100%;display:flex;flex-direction:column;background:var(--black);background-image:var(--glow);color:#fff}
+.login-bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.4rem 2rem;border-bottom:1px solid rgba(255,255,255,.08)}
+.logo img{height:46px;width:auto;display:block}
+.login-bar-right{display:flex;align-items:center;gap:1.5rem}
+.login-bar-note{font-size:.7rem;letter-spacing:var(--tracking);text-transform:uppercase;color:var(--muted)}
+.login-bar-link{font-size:.7rem;letter-spacing:var(--tracking);text-transform:uppercase;color:var(--primary);text-decoration:none;border-bottom:1px solid var(--line-gold);padding-bottom:2px;white-space:nowrap}
+.login-bar-link:hover{color:var(--primary-hover);border-color:var(--primary-hover)}
+.login-hero{flex:1;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:3rem;width:100%;max-width:1180px;margin:0 auto;padding:3rem 2rem 4rem}
+.login-copy{flex:1 1 380px;min-width:0}
+.eyebrow{margin:0 0 .75rem;font-size:.72rem;font-weight:500;letter-spacing:var(--tracking);text-transform:uppercase;color:var(--primary)}
+.login-title{font-size:clamp(2.4rem,6vw,4rem);font-weight:400;line-height:1.08;color:#fff;margin:0 0 1.25rem}
+.login-sub{color:#d9d4c8;font-size:1.05rem;line-height:1.6;max-width:560px;margin:0 0 1.75rem}
+.login-foot{margin:1.25rem 0 0;font-size:.8rem;color:var(--muted)}
+.login-foot a{color:var(--link);text-underline-offset:3px}
+.login-panel{flex:0 1 440px;width:100%;background:rgba(21,21,21,.92);border:1px solid var(--line-gold);border-radius:6px;padding:1.75rem;box-shadow:0 1px 2px rgba(0,0,0,.6),0 16px 40px rgba(0,0,0,.5)}
+.login-panel h2{font-size:1.4rem;margin:0 0 1rem}
+.login-panel label{display:block;text-transform:uppercase;letter-spacing:.12em;font-size:.68rem;color:var(--muted);margin:.85rem 0 .25rem}
+.login-panel input{font:inherit;color:var(--ink);background:#0f0f0f;border:1px solid var(--line);border-radius:8px;padding:.5rem .7rem;min-height:40px;width:100%}
+.login-panel input:focus{border-color:var(--primary);outline:none}
+.pw-field{position:relative}
+.pw-field input{padding-right:4.4rem}
+.pw-toggle{position:absolute;right:.55rem;top:50%;transform:translateY(-50%);background:none;border:0;padding:.35rem .4rem;font:inherit;font-size:.68rem;letter-spacing:.12em;text-transform:uppercase;color:var(--primary);cursor:pointer}
+.pw-toggle:hover{color:var(--accent-soft)}
+.btn-cta{appearance:none;display:flex;align-items:center;justify-content:center;width:100%;margin-top:1.25rem;padding:.95rem 1.75rem;min-height:50px;border:1px solid var(--primary);border-radius:2px;background:var(--primary);color:var(--primary-text);
+  font:inherit;font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:var(--tracking);cursor:pointer;box-shadow:0 0 0 3px var(--black),0 0 0 4px var(--primary)}
+.btn-cta:hover:not(:disabled){background:var(--primary-hover);box-shadow:0 0 0 3px var(--black),0 0 0 4px var(--primary-hover)}
+.btn-cta:disabled{opacity:.55;cursor:not-allowed}
+.btn-cta:focus-visible,.link:focus-visible,.pw-toggle:focus-visible,.login-bar-link:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.notice{display:block;padding:.3rem .6rem;border-radius:6px;background:var(--warn-bg);color:var(--warn-text);font-size:.85rem;margin:.75rem 0 0}
+.notice-error{background:var(--danger-bg);color:var(--danger)}
+.login-hint{margin:.4rem 0 0;font-size:.78rem;color:var(--muted)}
+.muted{color:var(--muted)}.small{font-size:.85rem}
+.login-panel p.small{margin:0 0 .25rem}
+.login-links{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-top:1rem;font-size:.85rem}
+.link{background:none;border:0;padding:0;font:inherit;color:var(--link);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.link:hover{color:var(--accent-soft)}
+.qr{width:176px;height:176px;margin:.9rem auto;padding:10px;background:#fff;border-radius:6px;box-sizing:content-box}
+.qr svg{display:block;width:100%;height:100%}
+.login-manual{margin:.25rem 0 .5rem;font-size:.85rem}
+.login-manual summary{cursor:pointer;color:var(--link)}
+.secret-key{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.95rem;letter-spacing:.08em;word-break:break-all;user-select:all;margin:.5rem 0 .25rem;color:var(--ink)}
+[hidden]{display:none!important}
+@media (max-width:880px){
+  .login-hero{flex-direction:column;align-items:stretch;gap:2rem;padding:2rem 1.25rem 3rem}
+  .login-panel{flex-basis:auto}
+  .login-bar{padding:1.1rem 1.25rem}
+  .login-bar-note{display:none}
+  .logo img{height:34px}
+}
+</style>
+</head>
+<body>
+<main class="login">
+  <header class="login-bar">
+    <span class="logo"><img src="/public/logo.png" alt="Helixona"></span>
+    <nav class="login-bar-right" aria-label="Site">
+      <span class="login-bar-note">Internal use · authorized staff only</span>
+      <a class="login-bar-link" href="https://ai.helixona.com" rel="noopener">Helixona Assistant</a>
+    </nav>
+  </header>
+  <section class="login-hero">
+    <div class="login-copy">
+      <p class="eyebrow">Company overview</p>
+      <h1 class="login-title">Helixona Dashboard</h1>
+      <p class="login-sub">Billing, appointments, finance and the new-patient journey in one place, refreshed from the clinic's own reports and kept inside the clinic's own cloud.</p>
+      <p class="login-foot">Restricted to authorized staff. Sign in with your Helixona account: the same email, password and authenticator app you use for the Helixona Assistant. Sign-ins and downloads are logged for security and HIPAA compliance.</p>
+    </div>
+
+    <div class="login-panel" aria-live="polite">
+      <form id="f-signin" novalidate>
+        <h2>Sign in</h2>
+        <p class="notice" role="status" data-info hidden></p>
+        <label for="login-email">Work email</label>
+        <input id="login-email" type="email" autocomplete="username" required>
+        <label for="login-password">Password</label>
+        <div class="pw-field"><input id="login-password" type="password" autocomplete="current-password" required><button type="button" class="pw-toggle" aria-pressed="false" aria-controls="login-password" aria-label="Show password">Show</button></div>
+        <p class="notice notice-error" role="alert" data-error hidden></p>
+        <button type="submit" class="btn-cta" data-idle="Sign in" data-busy="Signing in…">Sign in</button>
+        <div class="login-links"><button type="button" class="link" data-go="forgot">Forgot your password?</button></div>
+      </form>
+
+      <form id="f-new-password" hidden novalidate>
+        <h2>Choose a new password</h2>
+        <p class="notice" role="status" data-info hidden></p>
+        <label for="np-new">New password</label>
+        <div class="pw-field"><input id="np-new" type="password" autocomplete="new-password" required minlength="12" aria-describedby="np-hint"><button type="button" class="pw-toggle" aria-pressed="false" aria-controls="np-new" aria-label="Show password">Show</button></div>
+        <label for="np-confirm">Confirm new password</label>
+        <div class="pw-field"><input id="np-confirm" type="password" autocomplete="new-password" required minlength="12"><button type="button" class="pw-toggle" aria-pressed="false" aria-controls="np-confirm" aria-label="Show password">Show</button></div>
+        <p id="np-hint" class="login-hint">At least 12 characters with upper and lower case letters, a number and a symbol.</p>
+        <p class="notice notice-error" role="alert" data-error hidden></p>
+        <button type="submit" class="btn-cta" data-idle="Save and continue" data-busy="Saving…">Save and continue</button>
+        <div class="login-links"><button type="button" class="link" data-go="signin">Back to sign in</button></div>
+      </form>
+
+      <form id="f-mfa" hidden novalidate>
+        <h2>Authenticator code</h2>
+        <p class="muted small">Enter the 6-digit code from your authenticator app.</p>
+        <label for="mfa-code">Code</label>
+        <input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <p class="notice notice-error" role="alert" data-error hidden></p>
+        <button type="submit" class="btn-cta" data-idle="Continue" data-busy="Checking…">Continue</button>
+        <div class="login-links"><button type="button" class="link" data-go="signin">Back to sign in</button></div>
+      </form>
+
+      <form id="f-mfa-setup" hidden novalidate>
+        <h2>Set up your authenticator</h2>
+        <p class="muted small">Your account requires a second step at sign-in. Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or Authy), scan this code, then enter the 6-digit code it shows.</p>
+        <div class="qr" id="qr" role="img" aria-label="QR code for your authenticator app"></div>
+        <details class="login-manual">
+          <summary>Can't scan? Enter the key manually</summary>
+          <p class="secret-key" id="secret-key" aria-label="Setup key"></p>
+          <p class="muted small">Choose "time-based" if the app asks.</p>
+        </details>
+        <label for="setup-code">Code from the app</label>
+        <input id="setup-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <p class="notice notice-error" role="alert" data-error hidden></p>
+        <button type="submit" class="btn-cta" data-idle="Finish setup" data-busy="Verifying…">Finish setup</button>
+        <div class="login-links"><button type="button" class="link" data-go="signin">Back to sign in</button></div>
+      </form>
+
+      <form id="f-forgot" hidden novalidate>
+        <h2>Reset your password</h2>
+        <p class="muted small">We'll email you a code to choose a new password. Use the work email your account was created with. If you have never signed in, use the temporary password from your invitation email instead.</p>
+        <label for="forgot-email">Work email</label>
+        <input id="forgot-email" type="email" autocomplete="username" required>
+        <p class="notice notice-error" role="alert" data-error hidden></p>
+        <button type="submit" class="btn-cta" data-idle="Send code" data-busy="Sending…">Send code</button>
+        <div class="login-links"><button type="button" class="link" data-go="signin">Back to sign in</button><button type="button" class="link" data-go="reset">I already have a code</button></div>
+      </form>
+
+      <form id="f-reset" hidden novalidate>
+        <h2>Enter your code</h2>
+        <p class="notice" role="status" data-info hidden></p>
+        <label for="reset-email">Work email</label>
+        <input id="reset-email" type="email" autocomplete="username" required>
+        <label for="reset-code">Code from the email</label>
+        <input id="reset-code" inputmode="numeric" autocomplete="one-time-code" required>
+        <label for="reset-new">New password</label>
+        <div class="pw-field"><input id="reset-new" type="password" autocomplete="new-password" required minlength="12" aria-describedby="reset-hint"><button type="button" class="pw-toggle" aria-pressed="false" aria-controls="reset-new" aria-label="Show password">Show</button></div>
+        <label for="reset-confirm">Confirm new password</label>
+        <div class="pw-field"><input id="reset-confirm" type="password" autocomplete="new-password" required minlength="12"><button type="button" class="pw-toggle" aria-pressed="false" aria-controls="reset-confirm" aria-label="Show password">Show</button></div>
+        <p id="reset-hint" class="login-hint">At least 12 characters with upper and lower case letters, a number and a symbol.</p>
+        <p class="notice notice-error" role="alert" data-error hidden></p>
+        <button type="submit" class="btn-cta" data-idle="Set new password" data-busy="Saving…">Set new password</button>
+        <div class="login-links"><button type="button" class="link" data-go="signin">Back to sign in</button></div>
+      </form>
+    </div>
+  </section>
+</main>
+<script>
+(function(){
+  var $=function(id){ return document.getElementById(id); };
+  var forms={signin:$('f-signin'),'new-password':$('f-new-password'),mfa:$('f-mfa'),'mfa-setup':$('f-mfa-setup'),forgot:$('f-forgot'),reset:$('f-reset')};
+  var state={step:'signin',session:null,email:''};
+  var params=new URLSearchParams(location.search);
+  var next=params.get('next')||'/'; if(!/^\/[A-Za-z0-9._\/-]{0,80}$/.test(next)||next.indexOf('//')>=0) next='/';
+
+  function note(form,kind,text){ var el=form.querySelector('[data-'+kind+']'); if(!el) return; el.textContent=text||''; el.hidden=!text; }
+  function go(step,info){
+    state.step=step;
+    Object.keys(forms).forEach(function(k){ var f=forms[k]; f.hidden=k!==step; note(f,'error',''); note(f,'info',''); });
+    ['np-new','np-confirm','mfa-code','setup-code','reset-code','reset-new','reset-confirm'].forEach(function(id){ $(id).value=''; });
+    if(step==='forgot'||step==='reset'){ $(step==='forgot'?'forgot-email':'reset-email').value=state.email||$('login-email').value.trim(); }
+    if(info) note(forms[step],'info',info);
+    var first=forms[step].querySelector('input:not([type=hidden])'); if(first&&!first.value) first.focus(); else { var empty=[].find.call(forms[step].querySelectorAll('input'),function(i){ return !i.value; }); if(empty) empty.focus(); }
+  }
+  function busy(form,on){ var b=form.querySelector('.btn-cta'); b.disabled=on; b.textContent=on?b.dataset.busy:b.dataset.idle; [].forEach.call(form.querySelectorAll('input'),function(i){ i.disabled=on; }); }
+  function post(path,body){
+    return fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Requested-With':'helixona'},body:JSON.stringify(body)})
+      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok){ var e=new Error((j.error&&j.error.message)||'Something went wrong. Please try again.'); e.code=j.error&&j.error.code; throw e; } return j; }); });
+  }
+  function run(form,fn){
+    note(form,'error',''); busy(form,true);
+    Promise.resolve().then(fn).catch(function(e){
+      if(e.code==='session_expired'){ state.session=null; go('signin'); note(forms.signin,'error',e.message); }
+      else note(form,'error',e.code?e.message:'Something went wrong. Please try again.');
+    }).then(function(){ busy(form,false); });
+  }
+  function drawQr(value){
+    var box=$('qr'); box.textContent='';
+    var draw=function(){ try{ var q=qrcode(0,'M'); q.addData(value); q.make(); box.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); }catch(e){ box.textContent=''; } };
+    if(window.qrcode) return draw();
+    var s=document.createElement('script'); s.src='/public/qrcode.js'; s.onload=draw; s.onerror=function(){ document.querySelector('.login-manual').open=true; }; document.head.appendChild(s);
+  }
+  function handle(r){
+    if(r.ok){ location.replace(next); return; }
+    state.session=r.session;
+    if(r.challenge==='NEW_PASSWORD_REQUIRED') go('new-password','Your temporary password must be replaced before you continue.');
+    else if(r.challenge==='MFA_SETUP'){ go('mfa-setup'); $('secret-key').textContent=String(r.secret||'').replace(/(.{4})/g,'$1 ').trim(); drawQr(r.otpauthUrl); }
+    else go('mfa');
+  }
+
+  forms.signin.addEventListener('submit',function(e){ e.preventDefault(); var f=this, email=$('login-email').value.trim(), pw=$('login-password').value;
+    if(!email||!pw) return note(f,'error','Enter your work email and your password.');
+    state.email=email; run(f,function(){ return post('/api/auth/password/signin',{email:email,password:pw}).then(handle); }); });
+  forms['new-password'].addEventListener('submit',function(e){ e.preventDefault(); var f=this, a=$('np-new').value, b=$('np-confirm').value;
+    if(a!==b) return note(f,'error','The passwords do not match.');
+    if(a.length<12) return note(f,'error','Use at least 12 characters with upper and lower case letters, a number and a symbol.');
+    run(f,function(){ return post('/api/auth/password/challenge',{email:state.email,session:state.session,challenge:'NEW_PASSWORD_REQUIRED',newPassword:a}).then(handle); }); });
+  forms.mfa.addEventListener('submit',function(e){ e.preventDefault(); var f=this, code=$('mfa-code').value.trim();
+    if(!/^\d{6}$/.test(code)) return note(f,'error','Enter the 6-digit code from your authenticator app.');
+    run(f,function(){ return post('/api/auth/password/challenge',{email:state.email,session:state.session,challenge:'MFA',code:code}).then(handle); }); });
+  forms['mfa-setup'].addEventListener('submit',function(e){ e.preventDefault(); var f=this, code=$('setup-code').value.trim();
+    if(!/^\d{6}$/.test(code)) return note(f,'error','Enter the 6-digit code your authenticator app shows.');
+    run(f,function(){ return post('/api/auth/password/challenge',{email:state.email,session:state.session,challenge:'MFA_SETUP',code:code}).then(handle); }); });
+  forms.forgot.addEventListener('submit',function(e){ e.preventDefault(); var f=this, email=$('forgot-email').value.trim();
+    if(!email) return note(f,'error','Enter your work email.');
+    state.email=email; run(f,function(){ return post('/api/auth/password/forgot',{email:email}).then(function(){
+      go('reset','If that address has an account, a reset code is on its way from no-reply@verificationemail.com; check your junk folder. If you have never signed in, use the temporary password from your invitation email instead: a code is not sent for accounts that have not signed in yet.'); }); }); });
+  forms.reset.addEventListener('submit',function(e){ e.preventDefault(); var f=this, email=$('reset-email').value.trim(), code=$('reset-code').value.trim(), a=$('reset-new').value, b=$('reset-confirm').value;
+    if(!email||!code||!a) return note(f,'error','Fill in your email, the code and a new password.');
+    if(a!==b) return note(f,'error','The passwords do not match.');
+    state.email=email; run(f,function(){ return post('/api/auth/password/reset',{email:email,code:code,newPassword:a}).then(function(){
+      $('login-email').value=email; $('login-password').value=''; go('signin','Password updated. Sign in with your new password.'); }); }); });
+
+  [].forEach.call(document.querySelectorAll('[data-go]'),function(b){ b.addEventListener('click',function(){ go(b.dataset.go); }); });
+  [].forEach.call(document.querySelectorAll('.pw-toggle'),function(b){ b.addEventListener('click',function(){ var i=$(b.getAttribute('aria-controls')), show=i.type==='password';
+    i.type=show?'text':'password'; b.textContent=show?'Hide':'Show'; b.setAttribute('aria-pressed',String(show)); b.setAttribute('aria-label',show?'Hide password':'Show password'); }); });
+
+  var reason=params.get('reason');
+  if(reason==='idle') note(forms.signin,'info','You were signed out after a period without activity.');
+  else if(reason==='expired') note(forms.signin,'info','Your session has ended. Please sign in again.');
+  $('login-email').focus();
+})();
+</script>
+</body>
+</html>

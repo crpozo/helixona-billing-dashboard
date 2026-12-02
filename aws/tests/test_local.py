@@ -3,37 +3,34 @@
     python3 -m pip install moto openpyxl boto3
     python3 -m unittest discover -s aws/tests -v
 
-The reports used here are made up (aws/tests/fixtures.py). The figures the dashboard starts from are the repository's
-own data.js and checks.js, which hold totals only.
+The reports used here are made up (aws/tests/fixtures.py), and so are the accounts (aws/tests/fake_directory.py).
+The figures the dashboard starts from are the repository's own data.js and checks.js, which hold totals only.
 """
-import base64, gzip, importlib.util, json, os, shutil, sys, tempfile, unittest
+import base64, gzip, importlib, importlib.util, json, os, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__)); AWS_DIR = os.path.dirname(HERE); REPO = os.path.dirname(AWS_DIR)
 TMP = tempfile.mkdtemp(prefix="hx-test-")
 BUCKET = "helixona-dashboard-data-000000000000"
+sys.path[:0] = [HERE, os.path.join(AWS_DIR, "site")]
+import fake_directory, fixtures
+
 os.environ.update(DATA_BUCKET=BUCKET, WORK_DIR=os.path.join(TMP, "work"), SCRIPTS_DIR=os.path.join(REPO, "scripts"),
                   AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing", AWS_DEFAULT_REGION="us-west-2", AWS_REGION="us-west-2",
                   SES_FROM="reports@example.com", SES_REGION="us-west-2", ALERT_TO="", LOCK_WAIT_SECONDS="0",
                   HELIXONA_REPORT_TO="one@example.com, two@example.com", HELIXONA_DASHBOARD_URL="https://dashboard.example.com/",
-                  SITE_URL="https://dashboard.example.com", COGNITO_DOMAIN="example.auth.us-west-2.amazoncognito.com", COGNITO_CLIENT_ID="client123")
-for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "CHECKS_FEED_URL"): os.environ.pop(k, None)
+                  SITE_URL="https://dashboard.example.com", AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT,
+                  ALLOWED_GROUPS="dashboard", SESSION_TABLE="helixona-dashboard-sessions", SESSION_IDLE_SECONDS="900", SESSION_ABSOLUTE_SECONDS="28800",
+                  SESSION_RECHECK_SECONDS="600")
+for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "DYNAMODB_ENDPOINT_URL", "COGNITO_ENDPOINT_URL", "CHECKS_FEED_URL", "INSECURE_COOKIES"): os.environ.pop(k, None)
 
 import boto3
 from moto import mock_aws
 
-sys.path.insert(0, HERE)
-import fixtures
+GOOD = "Correct-Horse-9!"
 
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
-
-
-def get(site, path, query=None, headers=None, method="GET"):
-    """One request the way the load balancer delivers it (every header and parameter as a list)."""
-    return site.handler({"httpMethod": method, "path": path,
-                         "multiValueQueryStringParameters": {k: [v] for k, v in (query or {}).items()},
-                         "multiValueHeaders": {k: [v] for k, v in (headers or {}).items()}})
 
 
 def body(resp, gz=False):
@@ -53,12 +50,48 @@ class Base(unittest.TestCase):
         for f in ("index.html", "data.js", "checks.js"):
             self.s3.upload_file(os.path.join(REPO, f), BUCKET, "site/" + f)
         self.s3.upload_file(os.path.join(AWS_DIR, "upload.html"), BUCKET, "site/upload.html")
+        for root, _, names in os.walk(os.path.join(AWS_DIR, "public")):
+            for n in names:
+                full = os.path.join(root, n); self.s3.upload_file(full, BUCKET, "site/public/" + os.path.relpath(full, os.path.join(AWS_DIR, "public")))
+        self.ddb = boto3.client("dynamodb", region_name="us-west-2")
+        self.ddb.create_table(TableName="helixona-dashboard-sessions", BillingMode="PAY_PER_REQUEST",
+                              AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}], KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}])
+        import auth
+        self.auth = importlib.reload(auth)                      # fresh clients inside the pretend AWS, fresh settings
+        self.directory = fake_directory.Directory()
+        self.auth.IDP = self.auth.ADMIN = self.directory        # the accounts directory is the stand-in
+        self.clock = [1_800_000_000]; self.auth.now = lambda: self.clock[0]
         self.site = load("site_handler", os.path.join(AWS_DIR, "site", "handler.py"))
         self.pipe = load("pipeline_handler", os.path.join(AWS_DIR, "pipeline", "handler.py"))
         self.files = os.path.join(TMP, "files"); shutil.rmtree(self.files, ignore_errors=True); os.makedirs(self.files)
+        self.cookie = None
 
     def tearDown(self):
         self.mock.stop()
+
+    # ---- a small browser ----
+    def get(self, path, query=None, headers=None, method="GET", cookie="session"):
+        """One request the way the load balancer delivers it (every header and parameter as a list)."""
+        h = {"x-forwarded-for": "198.51.100.7, 203.0.113.9", **(headers or {})}
+        if cookie == "session" and self.cookie: h["cookie"] = self.cookie
+        elif cookie not in ("session", None): h["cookie"] = cookie
+        return self.site.handler({"httpMethod": method, "path": path, "multiValueQueryStringParameters": {k: [v] for k, v in (query or {}).items()},
+                                  "multiValueHeaders": {k: [v] for k, v in h.items()}})
+
+    def post(self, path, payload, headers=None, ip="203.0.113.9"):
+        h = {"x-requested-with": "helixona", "content-type": "application/json", "origin": "https://dashboard.example.com", "x-forwarded-for": ip, **(headers or {})}
+        if self.cookie: h["cookie"] = self.cookie
+        r = self.site.handler({"httpMethod": "POST", "path": path, "body": json.dumps(payload), "isBase64Encoded": False,
+                               "multiValueQueryStringParameters": {}, "multiValueHeaders": {k: [v] for k, v in h.items()}})
+        set_cookie = r["multiValueHeaders"].get("Set-Cookie")
+        if set_cookie: self.cookie = set_cookie[0].split(";")[0] if "Max-Age=0" not in set_cookie[0] else None
+        return r["statusCode"], json.loads(body(r)), (set_cookie or [None])[0]
+
+    def sign_in(self, email="karina@example.com", password=GOOD, code=fake_directory.CODE):
+        status, out, _ = self.post("/api/auth/password/signin", {"email": email, "password": password})
+        if status == 200 and out.get("challenge") == "MFA":
+            status, out, _ = self.post("/api/auth/password/challenge", {"email": email, "session": out["session"], "challenge": "MFA", "code": code})
+        return status, out
 
     def drop(self, local, name, by="tester@example.com"):
         """What the upload page does: put a file in the inbox."""
@@ -74,104 +107,241 @@ class Base(unittest.TestCase):
         return {"Records": [{"eventSource": "aws:s3"}]}
 
 
+PROTECTED = ("/data.js", "/checks.js", "/index.html", "/upload.html", "/private/worklist.xlsx", "/reports/weekly_2026-11-23.html", "/api/status",
+             "/api/upload-url", "/api/me", "/site/index.html", "/inbox/x.xlsx", "/current/claims.xlsx", "/status.json", "/anything-else.js")
+
+
+class NobodyGetsInWithoutSigningIn(Base):
+    def test_every_page_and_file_is_closed(self):
+        self.s3.put_object(Bucket=BUCKET, Key="private/worklist.xlsx", Body=b"patient detail")
+        for path in PROTECTED:
+            r = self.get(path, {"name": "a.xlsx"})
+            self.assertIn(r["statusCode"], (302, 401), path)
+            self.assertNotIn(b"BILLING_DATA", body(r), path); self.assertNotIn(b"patient detail", body(r), path)
+            if r["statusCode"] == 302: self.assertTrue(r["multiValueHeaders"]["Location"][0].startswith("/login"), path)
+        self.assertEqual(self.get("/")["multiValueHeaders"]["Location"], ["/login"])
+        self.assertEqual(self.get("/upload")["multiValueHeaders"]["Location"], ["/login?next=%2Fupload"])
+        self.assertEqual(self.get("/api/auth/session")["statusCode"], 401)
+
+    def test_a_made_up_or_altered_cookie_is_worthless(self):
+        self.sign_in(); real = self.cookie
+        name, value = real.split("=", 1); sid, sig = value.rsplit(".", 1)
+        forged = [f"{name}=", f"{name}=abc", f"{name}=abc.def", f"{name}={sid}.{'A' * len(sig)}", f"{name}={sid}x.{sig}", f"{name}=.{sig}", f"{name}={sid}",
+                  f"hx_dash={value}" if name != "hx_dash" else f"other={value}"]
+        for c in forged:
+            self.assertEqual(self.get("/data.js", cookie=c)["statusCode"], 401, c)
+        self.assertEqual(self.get("/data.js", headers={"accept-encoding": "gzip"}, cookie=real)["statusCode"], 200)
+
+    def test_the_sign_in_screen_and_its_files_are_open(self):
+        r = self.get("/login")
+        self.assertEqual(r["statusCode"], 200)
+        page = body(r).decode()
+        self.assertIn("Helixona Dashboard", page); self.assertIn("Work email", page); self.assertNotIn("BILLING_DATA", page)
+        self.assertIn("frame-ancestors 'none'", r["multiValueHeaders"]["Content-Security-Policy"][0])
+        for path in ("/public/qrcode.js", "/public/fonts/playfair-display-latin-400-normal.woff2"):
+            self.assertEqual(self.get(path)["statusCode"], 200, path)
+        for path in ("/public/../index.html", "/public/%2e%2e/data.js", "/public//x", "/public/missing.png"):
+            self.assertIn(self.get(path)["statusCode"], (400, 404), path)
+
+    def test_only_this_sites_own_page_can_ask_to_sign_in(self):
+        good = {"email": "karina@example.com", "password": GOOD}
+        self.assertEqual(self.post("/api/auth/password/signin", good, headers={"x-requested-with": ""})[0], 403)
+        self.assertEqual(self.post("/api/auth/password/signin", good, headers={"origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.site.handler({"httpMethod": "POST", "path": "/api/auth/password/signin", "body": "not json", "headers": {"x-requested-with": "helixona"}})["statusCode"], 400)
+        self.assertEqual(self.get("/", method="POST")["statusCode"], 405)
+        self.assertEqual(self.get("/", method="DELETE")["statusCode"], 405)
+        self.assertEqual(self.directory.calls, [])                 # none of these reached the directory
+
+
+class SigningIn(Base):
+    def test_password_then_authenticator_code(self):
+        status, out, cookie = self.post("/api/auth/password/signin", {"email": " Karina@Example.com ", "password": GOOD})
+        self.assertEqual((status, out["challenge"]), (200, "MFA")); self.assertIsNone(cookie)
+        self.assertEqual(self.get("/data.js")["statusCode"], 401)                       # the password alone opens nothing
+        status, out, cookie = self.post("/api/auth/password/challenge", {"email": "karina@example.com", "session": out["session"], "challenge": "MFA", "code": "000000"})
+        self.assertEqual((status, out["error"]["code"]), (400, "invalid_code"))
+        status, out = self.sign_in()
+        self.assertEqual((status, out), (200, {"ok": True}))
+        for flag in ("HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=28800"): self.assertIn(flag, self.last_cookie())
+        self.assertTrue(self.cookie.startswith("__Host-hx_dash="))
+        r = self.get("/")
+        self.assertEqual(r["statusCode"], 200); self.assertIn(b"Company overview", body(r))
+        self.assertEqual(json.loads(body(self.get("/api/me"))), {"email": "karina@example.com", "name": "Karina Example"})
+        self.assertEqual(self.get("/login", {"next": "%2Fupload"})["multiValueHeaders"]["Location"], ["/upload"])   # already in: straight on
+        self.assertEqual(self.get("/login", {"next": "https%3A%2F%2Fevil.example"})["multiValueHeaders"]["Location"], ["/"])
+
+    def last_cookie(self):
+        _, _, cookie = self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": GOOD}); self.cookie_before = self.cookie
+        status, out, cookie = self.post("/api/auth/password/challenge", {"email": "karina@example.com", "session": _session(self), "challenge": "MFA", "code": fake_directory.CODE})
+        return cookie
+
+    def test_wrong_password_and_unknown_account_get_the_same_answer(self):
+        a = self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": "wrong"})
+        b = self.post("/api/auth/password/signin", {"email": "nobody@example.com", "password": "wrong"})
+        self.assertEqual(a[:2], b[:2]); self.assertEqual(a[0], 401); self.assertEqual(a[1]["error"]["message"], "Incorrect email or password.")
+        self.directory.users["karina@example.com"]["enabled"] = False
+        self.assertEqual(self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": GOOD})[:2], a[:2])
+        for bad in ({}, {"email": "x"}, {"email": "a@b.co"}, {"email": "a@b.co", "password": ""}, {"email": "a@b.co", "password": "x" * 300}, {"email": ["a@b.co"], "password": "x"}):
+            self.assertEqual(self.post("/api/auth/password/signin", bad)[0], 400, bad)
+
+    def test_a_correct_account_outside_the_group_is_told_and_gets_no_session(self):
+        status, out = self.sign_in("nurse@example.com")
+        self.assertEqual((status, out["error"]["code"]), (403, "no_access")); self.assertIn("has not been given access", out["error"]["message"])
+        self.assertIsNone(self.cookie); self.assertEqual(self.get("/data.js")["statusCode"], 401)
+        self.assertEqual(self.ddb.scan(TableName="helixona-dashboard-sessions", FilterExpression="begins_with(id, :p)", ExpressionAttributeValues={":p": {"S": "s#"}})["Count"], 0)
+
+    def test_first_time_temporary_password_then_authenticator_setup(self):
+        status, out, _ = self.post("/api/auth/password/signin", {"email": "new@example.com", "password": "Temporary-123456!"})
+        self.assertEqual(out["challenge"], "NEW_PASSWORD_REQUIRED")
+        status, weak, _ = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "NEW_PASSWORD_REQUIRED", "newPassword": "short"})
+        self.assertEqual(weak["error"]["code"], "password_policy")
+        status, out, _ = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "NEW_PASSWORD_REQUIRED", "newPassword": "A-brand-new-Pass-77"})
+        self.assertEqual(out["challenge"], "MFA_SETUP")
+        self.assertEqual(out["secret"], "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+        self.assertEqual(out["otpauthUrl"], "otpauth://totp/Helixona:new%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Helixona&algorithm=SHA1&digits=6&period=30")
+        status, bad, _ = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "MFA_SETUP", "code": "111111"})
+        self.assertEqual(bad["error"]["code"], "invalid_code")
+        status, done, cookie = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "MFA_SETUP", "code": fake_directory.CODE})
+        self.assertEqual((status, done), (200, {"ok": True})); self.assertIsNotNone(cookie)
+        self.assertEqual(self.get("/api/auth/session")["statusCode"], 200)
+        self.assertEqual(self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": "a-session-that-is-no-longer-valid-0001", "challenge": "MFA", "code": "123456"})[1]["error"]["code"], "session_expired")
+
+    def test_forgot_password(self):
+        self.assertEqual(self.post("/api/auth/password/forgot", {"email": "nobody@example.com"})[:2], (200, {"ok": True}))       # says nothing about who exists
+        self.assertEqual(self.post("/api/auth/password/forgot", {"email": "karina@example.com"})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post("/api/auth/password/reset", {"email": "karina@example.com", "code": "000000", "newPassword": "Another-Good-Pass-5"})[1]["error"]["code"], "invalid_code")
+        self.assertEqual(self.post("/api/auth/password/reset", {"email": "karina@example.com", "code": "654321", "newPassword": "Another-Good-Pass-5"})[:2], (200, {"ok": True}))
+        self.assertEqual(self.sign_in(password=GOOD)[0], 401)
+        self.assertEqual(self.sign_in(password="Another-Good-Pass-5"), (200, {"ok": True}))
+
+    def test_too_many_attempts_from_one_address_are_stopped(self):
+        seen = [self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": "wrong"}, ip="198.51.100.200, 203.0.113.50")[0] for _ in range(32)]
+        self.assertEqual(seen[:30], [401] * 30); self.assertEqual(seen[30:], [429, 429])
+        self.assertEqual(self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": "wrong"}, ip="203.0.113.51")[0], 401)   # another address is not affected
+        self.assertEqual(self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": "wrong"}, ip="6.6.6.6, 203.0.113.50")[0], 429)   # a forged first hop does not help
+        self.clock[0] += 301
+        self.assertEqual(self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": "wrong"}, ip="203.0.113.50")[0], 401)
+
+    def test_nothing_secret_is_written_to_the_log_or_the_table(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.sign_in(); self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": "Wrong-But-Typed-1!"})
+        log = out.getvalue(); value = self.cookie.split("=", 1)[1]; sid = value.rsplit(".", 1)[0]
+        self.assertIn('"audit": "login"', log); self.assertIn('"audit": "login_failed"', log)
+        for secret in (GOOD, "Wrong-But-Typed-1!", fake_directory.CODE, fake_directory.SECRET, sid, value):
+            self.assertNotIn(secret, log)
+        table = json.dumps(self.ddb.scan(TableName="helixona-dashboard-sessions")["Items"])
+        for secret in (GOOD, fake_directory.SECRET, sid): self.assertNotIn(secret, table)
+
+
+def _session(test):
+    return test.post("/api/auth/password/signin", {"email": "karina@example.com", "password": GOOD})[1]["session"]
+
+
+class Sessions(Base):
+    def test_a_session_ends_after_inactivity_and_at_the_latest_after_eight_hours(self):
+        self.sign_in()
+        self.clock[0] += 899; self.assertEqual(self.get("/api/auth/session")["statusCode"], 200)      # activity keeps it open
+        self.clock[0] += 899; self.assertEqual(self.get("/api/auth/session")["statusCode"], 200)
+        self.clock[0] += 901; self.assertEqual(self.get("/api/auth/session")["statusCode"], 401)      # fifteen minutes of nothing closes it
+        self.assertEqual(self.get("/data.js")["statusCode"], 401)
+        self.cookie = None; self.sign_in(); start = self.clock[0]
+        while self.clock[0] - start < 28800 - 600:
+            self.clock[0] += 600; self.assertEqual(self.get("/api/auth/session")["statusCode"], 200)
+        self.clock[0] = start + 28800; self.assertEqual(self.get("/api/auth/session")["statusCode"], 401)   # however active
+
+    def test_signing_out_really_ends_it(self):
+        self.sign_in(); old = self.cookie
+        r = self.get("/logout")
+        self.assertEqual((r["statusCode"], r["multiValueHeaders"]["Location"]), (302, ["/login"])); self.assertIn("Max-Age=0", r["multiValueHeaders"]["Set-Cookie"][0])
+        self.assertEqual(self.get("/data.js", cookie=old)["statusCode"], 401)                           # the old cookie no longer works anywhere
+        self.sign_in(); old = self.cookie
+        self.assertEqual(self.post("/api/auth/logout", {})[0], 200)
+        self.assertEqual(self.get("/data.js", cookie=old)["statusCode"], 401)
+
+    def test_disabling_the_account_or_removing_it_from_the_group_closes_the_dashboard(self):
+        for change in ("disable", "remove", "delete"):
+            self.cookie = None; self.directory = fake_directory.Directory(); self.auth.IDP = self.auth.ADMIN = self.directory
+            self.sign_in()
+            u = self.directory.users["karina@example.com"]
+            if change == "disable": u["enabled"] = False
+            elif change == "remove": u["groups"] = ["staff"]
+            else: del self.directory.users["karina@example.com"]
+            self.clock[0] += 300; self.assertEqual(self.get("/api/auth/session")["statusCode"], 200, change)     # not asked yet
+            self.clock[0] += 301; self.assertEqual(self.get("/api/auth/session")["statusCode"], 401, change)     # asked within ten minutes: closed
+            self.assertEqual(self.get("/data.js")["statusCode"], 401, change)
+
+    def test_if_the_directory_cannot_be_asked_the_session_is_closed_rather_than_trusted_for_long(self):
+        self.sign_in(); self.directory.down = True
+        for _ in range(3):
+            self.clock[0] += 700; self.assertEqual(self.get("/api/auth/session")["statusCode"], 200)
+        self.clock[0] += 700; self.assertEqual(self.get("/api/auth/session")["statusCode"], 401)
+
+    def test_the_secret_is_read_once_and_requests_do_not_hammer_the_directory(self):
+        self.sign_in(); self.directory.calls.clear()
+        for _ in range(20): self.get("/data.js", headers={"accept-encoding": "gzip"})
+        self.assertEqual(self.directory.calls, [])
+
+
 class SiteTests(Base):
+    def setUp(self):
+        super().setUp(); self.sign_in()
+
     def test_pages_and_files(self):
-        r = get(self.site, "/")
+        r = self.get("/")
         self.assertEqual(r["statusCode"], 200)
         self.assertIn(b"Company overview", body(r))
         h = r["multiValueHeaders"]
         self.assertTrue(h["Content-Type"][0].startswith("text/html"))
         self.assertIn("frame-ancestors 'none'", h["Content-Security-Policy"][0])
         self.assertEqual(h["Cache-Control"], ["no-store"])
-        r = get(self.site, "/data.js", headers={"accept-encoding": "gzip, br"})
+        r = self.get("/data.js", headers={"accept-encoding": "gzip, br"})
         self.assertEqual(r["statusCode"], 200)
         self.assertEqual(r["multiValueHeaders"]["Content-Encoding"], ["gzip"])
         self.assertLess(len(r["body"]), 1_000_000, "a Lambda behind a load balancer may answer with at most 1 MB")
         with open(os.path.join(REPO, "data.js"), "rb") as f: self.assertEqual(body(r, gz=True), f.read())
-        self.assertIn(b"Drop the reports here", body(get(self.site, "/upload")))
-        self.assertEqual(body(get(self.site, "/", method="HEAD")), b"")
+        self.assertIn(b"Drop the reports here", body(self.get("/upload")))
+        self.assertEqual(body(self.get("/", method="HEAD")), b"")
 
     def test_large_file_is_handed_out_as_a_short_private_link(self):
         self.s3.put_object(Bucket=BUCKET, Key="private/big.xlsx", Body=os.urandom(1_200_000))
-        r = get(self.site, "/private/big.xlsx")
+        r = self.get("/private/big.xlsx")
         self.assertEqual(r["statusCode"], 302)
         self.assertIn("X-Amz-Expires=60", r["multiValueHeaders"]["Location"][0])
 
-    def test_nothing_outside_the_public_folders_is_served(self):
+    def test_even_signed_in_only_the_intended_folders_are_served(self):
         self.s3.put_object(Bucket=BUCKET, Key="inbox/secret.xlsx", Body=b"x")
         self.s3.put_object(Bucket=BUCKET, Key="current/claims.xlsx", Body=b"x")
-        for path in ("/inbox/secret.xlsx", "/current/claims.xlsx", "/archive/claims/a.xlsx", "/status.json", "/site/index.html", "/locks/pipeline"):
-            self.assertEqual(get(self.site, path)["statusCode"], 404, path)
+        for path in ("/inbox/secret.xlsx", "/current/claims.xlsx", "/archive/claims/a.xlsx", "/status.json", "/site/index.html", "/locks/pipeline", "/pending/x.pdf"):
+            self.assertEqual(self.get(path)["statusCode"], 404, path)
         for path in ("/../inbox/secret.xlsx", "/%2e%2e/inbox/secret.xlsx", "/private/../inbox/secret.xlsx", "//inbox/secret.xlsx"):
-            self.assertIn(get(self.site, path)["statusCode"], (400, 404), path)
-        self.assertEqual(get(self.site, "/does-not-exist.js")["statusCode"], 404)
-        self.assertEqual(get(self.site, "/", method="POST")["statusCode"], 405)
+            self.assertIn(self.get(path)["statusCode"], (400, 404), path)
+        self.assertEqual(self.get("/does-not-exist.js")["statusCode"], 404)
 
     def test_upload_form(self):
-        token = "x." + base64.urlsafe_b64encode(json.dumps({"email": "karina@example.com"}).encode()).decode().rstrip("=") + ".y"
-        r = get(self.site, "/api/upload-url", {"name": "361.05%20Financial%20Analysis.xlsx"}, {"x-amzn-oidc-data": token})
+        r = self.get("/api/upload-url", {"name": "361.05%20Financial%20Analysis.xlsx"})
         self.assertEqual(r["statusCode"], 200)
         form = json.loads(body(r))
         self.assertRegex(form["key"], r"^inbox/\d{8}T\d{6}_361\.05 Financial Analysis\.xlsx$")
-        self.assertEqual(form["fields"]["x-amz-meta-uploaded-by"], "karina@example.com")
+        self.assertEqual(form["fields"]["x-amz-meta-uploaded-by"], "karina@example.com")       # taken from the session, not from the request
         self.assertEqual(form["url"], f"https://{BUCKET}.s3.us-west-2.amazonaws.com/")
         policy = json.loads(base64.b64decode(form["fields"]["policy"]))
         self.assertIn(["content-length-range", 1, 60 * 1024 * 1024], policy["conditions"])
         self.assertIn({"key": form["key"]}, policy["conditions"])
         for bad in ("virus.exe", "page.html", "", "..%2F..%2Fsite%2Findex.html"):
-            self.assertEqual(get(self.site, "/api/upload-url", {"name": bad})["statusCode"], 400, bad)
+            self.assertEqual(self.get("/api/upload-url", {"name": bad})["statusCode"], 400, bad)
         # a name that tries to climb out of the inbox is flattened, never obeyed
-        key = json.loads(body(get(self.site, "/api/upload-url", {"name": "..%2F..%2Fsite%2Fdata.xlsx"})))["key"]
+        key = json.loads(body(self.get("/api/upload-url", {"name": "..%2F..%2Fsite%2Fdata.xlsx"})))["key"]
         self.assertRegex(key, r"^inbox/\d{8}T\d{6}_data\.xlsx$")
-        self.assertEqual(json.loads(body(get(self.site, "/api/me", headers={"x-amzn-oidc-data": token}))), {"email": "karina@example.com"})
 
-    def test_status_and_sign_out(self):
-        self.assertIsNone(json.loads(body(get(self.site, "/api/status")))["refreshedAt"])
-        r = get(self.site, "/logout")
-        self.assertEqual(r["statusCode"], 302)
-        self.assertEqual(len(r["multiValueHeaders"]["Set-Cookie"]), 4)
-        self.assertTrue(all("Max-Age=0" in c for c in r["multiValueHeaders"]["Set-Cookie"]))
-        self.assertEqual(r["multiValueHeaders"]["Location"], ["https://example.auth.us-west-2.amazoncognito.com/logout?client_id=client123&logout_uri=https%3A%2F%2Fdashboard.example.com%2F"])
+    def test_status_and_plain_events(self):
+        self.assertIsNone(json.loads(body(self.get("/api/status")))["refreshedAt"])
+        session = json.loads(body(self.get("/api/auth/session")))
+        self.assertEqual((session["email"], session["idleTimeoutSeconds"]), ("karina@example.com", 900))
         # a plain (single-value) event is answered in the same shape
         r = self.site.handler({"httpMethod": "GET", "path": "/api/me", "headers": {}})
-        self.assertIn("headers", r); self.assertNotIn("multiValueHeaders", r)
-
-
-class SharedAccountTests(Base):
-    """One account for everything: the dashboard signs people in with another tool's directory and lets in only some groups."""
-    def setUp(self):
-        os.environ["ALLOWED_GROUPS"] = "dashboard, finance"
-        super().setUp()
-
-    def tearDown(self):
-        os.environ.pop("ALLOWED_GROUPS", None); super().tearDown()
-
-    def tokens(self, email, groups):
-        enc = lambda d: "x." + base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=") + ".y"
-        access = {"sub": "1", "cognito:groups": groups} if groups is not None else {"sub": "1"}
-        return {"x-amzn-oidc-data": enc({"email": email}), "x-amzn-oidc-accesstoken": enc(access)}
-
-    def test_members_of_an_allowed_group_get_in(self):
-        for groups in (["dashboard"], ["staff", "finance"]):
-            self.assertEqual(get(self.site, "/", headers=self.tokens("karina@example.com", groups))["statusCode"], 200, groups)
-        self.assertEqual(get(self.site, "/data.js", headers={**self.tokens("karina@example.com", ["dashboard"]), "accept-encoding": "gzip"})["statusCode"], 200)
-
-    def test_everyone_else_is_told_plainly_and_gets_nothing(self):
-        for groups in (["staff"], ["admin", "staff"], [], None):
-            h = self.tokens("nurse@example.com", groups)
-            r = get(self.site, "/", headers=h)
-            self.assertEqual(r["statusCode"], 403, groups)
-            page = body(r).decode()
-            self.assertIn("nurse@example.com", page); self.assertIn("No access to the company overview", page)
-            self.assertNotIn("BILLING_DATA", page)
-            for path in ("/data.js", "/checks.js", "/upload", "/private/worklist.xlsx", "/reports/weekly_2026-11-23.html", "/api/status", "/api/upload-url", "/api/me"):
-                self.assertEqual(get(self.site, path, {"name": "a.xlsx"}, h)["statusCode"], 403, (groups, path))
-        self.assertEqual(get(self.site, "/")["statusCode"], 403)                       # no token at all
-        self.assertEqual(get(self.site, "/logout", headers=self.tokens("nurse@example.com", ["staff"]))["statusCode"], 302)   # they can still sign out
-
-    def test_a_crafted_name_cannot_inject_markup_into_the_page(self):
-        r = get(self.site, "/", headers=self.tokens('<script>alert(1)</script>@example.com', ["staff"]))
-        self.assertNotIn("<script>", body(r).decode())
+        self.assertIn("headers", r); self.assertNotIn("multiValueHeaders", r); self.assertEqual(r["statusCode"], 401)
 
 
 class PipelineTests(Base):
