@@ -137,6 +137,43 @@ class SiteTests(Base):
         self.assertIn("headers", r); self.assertNotIn("multiValueHeaders", r)
 
 
+class SharedAccountTests(Base):
+    """One account for everything: the dashboard signs people in with another tool's directory and lets in only some groups."""
+    def setUp(self):
+        os.environ["ALLOWED_GROUPS"] = "dashboard, finance"
+        super().setUp()
+
+    def tearDown(self):
+        os.environ.pop("ALLOWED_GROUPS", None); super().tearDown()
+
+    def tokens(self, email, groups):
+        enc = lambda d: "x." + base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=") + ".y"
+        access = {"sub": "1", "cognito:groups": groups} if groups is not None else {"sub": "1"}
+        return {"x-amzn-oidc-data": enc({"email": email}), "x-amzn-oidc-accesstoken": enc(access)}
+
+    def test_members_of_an_allowed_group_get_in(self):
+        for groups in (["dashboard"], ["staff", "finance"]):
+            self.assertEqual(get(self.site, "/", headers=self.tokens("karina@example.com", groups))["statusCode"], 200, groups)
+        self.assertEqual(get(self.site, "/data.js", headers={**self.tokens("karina@example.com", ["dashboard"]), "accept-encoding": "gzip"})["statusCode"], 200)
+
+    def test_everyone_else_is_told_plainly_and_gets_nothing(self):
+        for groups in (["staff"], ["admin", "staff"], [], None):
+            h = self.tokens("nurse@example.com", groups)
+            r = get(self.site, "/", headers=h)
+            self.assertEqual(r["statusCode"], 403, groups)
+            page = body(r).decode()
+            self.assertIn("nurse@example.com", page); self.assertIn("No access to the company overview", page)
+            self.assertNotIn("BILLING_DATA", page)
+            for path in ("/data.js", "/checks.js", "/upload", "/private/worklist.xlsx", "/reports/weekly_2026-11-23.html", "/api/status", "/api/upload-url", "/api/me"):
+                self.assertEqual(get(self.site, path, {"name": "a.xlsx"}, h)["statusCode"], 403, (groups, path))
+        self.assertEqual(get(self.site, "/")["statusCode"], 403)                       # no token at all
+        self.assertEqual(get(self.site, "/logout", headers=self.tokens("nurse@example.com", ["staff"]))["statusCode"], 302)   # they can still sign out
+
+    def test_a_crafted_name_cannot_inject_markup_into_the_page(self):
+        r = get(self.site, "/", headers=self.tokens('<script>alert(1)</script>@example.com', ["staff"]))
+        self.assertNotIn("<script>", body(r).decode())
+
+
 class PipelineTests(Base):
     def test_claim_report_refreshes_the_dashboard(self):
         before = js(self.read("site/data.js"), "window.BILLING_DATA")

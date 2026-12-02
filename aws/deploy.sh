@@ -46,10 +46,66 @@ if ! aws sesv2 get-email-identity --region "${SES_REGION:-$REGION}" --email-iden
    ! aws sesv2 get-email-identity --region "${SES_REGION:-$REGION}" --email-identity "${ADDRESS##*@}" >/dev/null 2>&1; then
   echo "   Note: $ADDRESS is not a verified sender in this account and region. If this is the wrong account, stop here."
 fi
+
+# ---- who signs in: one Helixona account for everything ----
+# By default the dashboard uses the accounts people already have for the Helixona AI Assistant (ai.helixona.com):
+# same e-mail, same password, same authenticator app, managed in the Assistant's Administration page. Only members
+# of the groups in ALLOWED_GROUPS may open the dashboard. Set SHARED_POOL_NAME= (empty) in the config to give the
+# dashboard separate accounts of its own instead.
+POOL_NAME=${SHARED_POOL_NAME-helixona-prod-users}
+POOL_REGION=${SHARED_POOL_REGION:-us-east-1}
+S_POOL="" S_ISSUER="" S_DOMAIN="" S_PREFIX="" S_CLIENT="" S_SECRET="" GROUPS_ALLOWED=""
+cog() { aws cognito-idp --region "$POOL_REGION" "$@"; }
+if [ -n "$POOL_NAME" ]; then
+  GROUPS_ALLOWED=${ALLOWED_GROUPS-dashboard}
+  S_POOL=$(cog list-user-pools --max-results 60 --query "UserPools[?Name=='$POOL_NAME'].Id | [0]" --output text)
+  if [ -z "$S_POOL" ] || [ "$S_POOL" = "None" ]; then
+    echo "The sign-in directory \"$POOL_NAME\" is not in this AWS account ($ACCOUNT, $POOL_REGION). Nothing was changed."
+    echo "Either the Assistant lives in another AWS account or its directory has another name. Directories found here:"
+    cog list-user-pools --max-results 60 --query 'UserPools[].Name' --output text
+    exit 1
+  fi
+  S_PREFIX=$(cog describe-user-pool --user-pool-id "$S_POOL" --query 'UserPool.Domain' --output text)
+  [ -n "$S_PREFIX" ] && [ "$S_PREFIX" != "None" ] || { echo "The directory \"$POOL_NAME\" has no sign-in page address. Nothing was changed."; exit 1; }
+  S_DOMAIN="$S_PREFIX.auth.$POOL_REGION.amazoncognito.com"
+  S_ISSUER="https://cognito-idp.$POOL_REGION.amazonaws.com/$S_POOL"
+  echo "   Sign-in: the Helixona AI Assistant accounts (directory \"$POOL_NAME\", $POOL_REGION)."
+  echo "   The dashboard is registered there as one more application; nothing about the Assistant itself is changed."
+  [ -z "$GROUPS_ALLOWED" ] && echo "   Everyone with an account may open the dashboard." || echo "   Only members of these groups may open the dashboard: $GROUPS_ALLOWED"
+else
+  echo "   Sign-in: accounts of its own, separate from every other Helixona tool."
+fi
+
 if [ "${YES:-}" != "1" ]; then
   [ -t 0 ] || { echo "Run this in a terminal to confirm, or set YES=1."; exit 1; }
   read -r -p "Create or update the dashboard \"$STACK\" at $DOMAIN in this account? [y/N] " OK
   [[ "$OK" =~ ^[Yy] ]] || { echo "Stopped. Nothing was created."; exit 0; }
+fi
+
+if [ -n "$S_POOL" ]; then
+  S_CLIENT=$(cog list-user-pool-clients --user-pool-id "$S_POOL" --max-results 60 --query "UserPoolClients[?ClientName=='$STACK'].ClientId | [0]" --output text)
+  if [ -z "$S_CLIENT" ] || [ "$S_CLIENT" = "None" ]; then
+    # (written as one JSON request so that no version of the AWS tool tries to open the https:// addresses in it)
+    REQUEST=$(python3 - "$S_POOL" "$STACK" "$DOMAIN" <<'PY'
+import json, sys
+pool, name, domain = sys.argv[1:4]
+print(json.dumps({"UserPoolId": pool, "ClientName": name, "GenerateSecret": True,
+    "AllowedOAuthFlowsUserPoolClient": True, "AllowedOAuthFlows": ["code"], "AllowedOAuthScopes": ["openid", "email", "profile"],
+    "CallbackURLs": [f"https://{domain}/oauth2/idpresponse"], "LogoutURLs": [f"https://{domain}/"], "SupportedIdentityProviders": ["COGNITO"],
+    "ExplicitAuthFlows": ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"], "PreventUserExistenceErrors": "ENABLED", "EnableTokenRevocation": True,
+    "AccessTokenValidity": 60, "IdTokenValidity": 60, "RefreshTokenValidity": 12,
+    "TokenValidityUnits": {"AccessToken": "minutes", "IdToken": "minutes", "RefreshToken": "hours"}}))
+PY
+)
+    S_CLIENT=$(cog create-user-pool-client --cli-input-json "$REQUEST" --query UserPoolClient.ClientId --output text)
+    echo "   registered the dashboard with the directory"
+  fi
+  S_SECRET=$(cog describe-user-pool-client --user-pool-id "$S_POOL" --client-id "$S_CLIENT" --query UserPoolClient.ClientSecret --output text)
+  for g in $(tr ',' ' ' <<<"$GROUPS_ALLOWED"); do
+    cog get-group --user-pool-id "$S_POOL" --group-name "$g" >/dev/null 2>&1 || {
+      cog create-group --user-pool-id "$S_POOL" --group-name "$g" --description "May open the Helixona company overview dashboard" >/dev/null
+      echo "   created the group \"$g\" in the directory"; }
+  done
 fi
 
 # ---- 1. certificate for the address ----
@@ -134,6 +190,7 @@ if ! aws cloudformation deploy --stack-name "$STACK" --template-file aws/templat
     "ArtifactBucket=$ART" "SiteCodeKey=$SITE_KEY" "PipelineCodeKey=$PIPE_KEY" \
     "SesFrom=$SES_FROM" "SesRegion=${SES_REGION:-}" "ReportTo=${REPORT_TO:-}" "AlertTo=${ALERT_TO:-}" \
     "WeeklyEmail=${WEEKLY_EMAIL:-disabled}" "ChecksFeedUrl=${CHECKS_FEED_URL:-}" \
+    "SharedIssuer=$S_ISSUER" "SharedDomain=$S_DOMAIN" "SharedClientId=$S_CLIENT" "SharedClientSecret=$S_SECRET" "AllowedGroups=$GROUPS_ALLOWED" \
     "EntraTenantId=${ENTRA_TENANT_ID:-}" "EntraClientId=${ENTRA_CLIENT_ID:-}" "EntraClientSecret=${ENTRA_CLIENT_SECRET:-}"
 then
   say "The stack could not be created or updated. What AWS reported:"
@@ -156,29 +213,45 @@ for f in data.js checks.js finance.js; do
 done
 
 # ---- 6. the look of the sign-in page: Helixona's logo and colours instead of the plain AWS page ----
-# Every step is checked. If one fails, the sign-in page stays as it was (plain but working): the switch to the
-# styled pages is the last thing that happens, and only once the style is in place.
-style_sign_in() {
-  local pool client id
-  pool=$(out UserPoolId) && [ -n "$pool" ] && [ "$pool" != "None" ] || return 1
-  client=$(aws cognito-idp list-user-pool-clients --user-pool-id "$pool" --query 'UserPoolClients[0].ClientId' --output text) || return 1
+# Every step is checked. If one fails, the sign-in page stays as it was (plain but working).
+# With the Assistant's directory only the dashboard's own sign-in page is styled; the Assistant is not touched.
+modern_style() {      # $1 directory, $2 application: logo and colours for the newer kind of sign-in page
+  local id
   python3 - > build/login-assets.json <<'PY' || return 1
 import base64, json
 logo = base64.b64encode(open("logo-on-light.png", "rb").read()).decode()
 print(json.dumps([{"Category": "FORM_LOGO", "ColorMode": "LIGHT", "Extension": "PNG", "Bytes": logo}]))
 PY
-  id=$(aws cognito-idp describe-managed-login-branding-by-client --user-pool-id "$pool" --client-id "$client" \
+  id=$(cog describe-managed-login-branding-by-client --user-pool-id "$1" --client-id "$2" \
          --query 'ManagedLoginBranding.ManagedLoginBrandingId' --output text 2>/dev/null || true)
   if [ -n "$id" ] && [ "$id" != "None" ]; then
-    aws cognito-idp update-managed-login-branding --user-pool-id "$pool" --managed-login-branding-id "$id" \
+    cog update-managed-login-branding --user-pool-id "$1" --managed-login-branding-id "$id" \
       --settings file://aws/login-style.json --assets file://build/login-assets.json >/dev/null || return 1
   else
-    aws cognito-idp create-managed-login-branding --user-pool-id "$pool" --client-id "$client" \
+    cog create-managed-login-branding --user-pool-id "$1" --client-id "$2" \
       --settings file://aws/login-style.json --assets file://build/login-assets.json >/dev/null || {
         echo "   Helixona's style was not accepted (reason above); using the standard modern style instead."
-        aws cognito-idp create-managed-login-branding --user-pool-id "$pool" --client-id "$client" --use-cognito-provided-values >/dev/null || return 1; }
+        cog create-managed-login-branding --user-pool-id "$1" --client-id "$2" --use-cognito-provided-values >/dev/null || return 1; }
   fi
-  aws cognito-idp update-user-pool-domain --domain "${COGNITO_PREFIX:-$STACK-${ACCOUNT: -6}}" --user-pool-id "$pool" --managed-login-version 2 >/dev/null || return 1
+}
+classic_style() {     # $1 directory, $2 application: the older kind of sign-in page takes a logo and a few colours
+  cog set-ui-customization --user-pool-id "$1" --client-id "$2" --css "$(cat aws/login-classic.css)" --image-file fileb://logo-on-dark.png >/dev/null && return 0
+  echo "   The full style was not accepted (reason above); applying the logo and the main colours only."
+  cog set-ui-customization --user-pool-id "$1" --client-id "$2" --image-file fileb://logo-on-dark.png \
+    --css ".banner-customizable {background-color: #050505;} .submitButton-customizable {color: #121212; background-color: #d4b77a;} .submitButton-customizable:hover {color: #121212; background-color: #c9a961;}" >/dev/null
+}
+style_sign_in() {
+  local pool client version
+  if [ -n "$S_POOL" ]; then     # the Assistant's directory: follow whichever kind of page it already uses
+    version=$(cog describe-user-pool-domain --domain "$S_PREFIX" --query 'DomainDescription.ManagedLoginVersion' --output text 2>/dev/null || echo 1)
+    if [ "$version" = "2" ]; then modern_style "$S_POOL" "$S_CLIENT"; else classic_style "$S_POOL" "$S_CLIENT"; fi
+  else                          # the dashboard's own directory: style it, then switch it to the newer pages
+    POOL_REGION=$REGION
+    pool=$(out UserPoolId) && [ -n "$pool" ] && [ "$pool" != "None" ] || return 1
+    client=$(cog list-user-pool-clients --user-pool-id "$pool" --query 'UserPoolClients[0].ClientId' --output text) || return 1
+    modern_style "$pool" "$client" || return 1
+    cog update-user-pool-domain --domain "${COGNITO_PREFIX:-$STACK-${ACCOUNT: -6}}" --user-pool-id "$pool" --managed-login-version 2 >/dev/null || return 1
+  fi
 }
 say "Styling the sign-in page"
 if style_sign_in; then echo "   done"
@@ -193,6 +266,7 @@ Still to do by hand
  1. DNS: add a CNAME record   $DOMAIN  ->  $(out LoadBalancerAddress)
     (in the DNS provider: type CNAME, name "${DOMAIN%%.*}", value the address after the arrow)
  2. Give people access:       bash aws/add_user.sh person@helixona.com another@helixona.com
+    $( [ -n "$S_POOL" ] && echo "(they sign in with their Helixona AI Assistant account; this adds them to the group that may open the dashboard)" || echo "(each one receives an e-mail with a temporary password)" )
  3. Monday e-mail from AWS is "${WEEKLY_EMAIL:-disabled}". Switch the old Monday job off first, then set
     WEEKLY_EMAIL=enabled in $CONFIG and run this script again.
 MSG

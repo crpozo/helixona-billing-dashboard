@@ -15,7 +15,7 @@ Metadata:
   cfn-lint:
     config:
       ignore_checks:
-        - W1011   # the optional Microsoft sign-in secret is a NoEcho parameter; it is only used if that option is switched on
+        - W1011   # the two optional sign-in secrets are NoEcho parameters; the load balancer needs them as plain values
 
 Parameters:
   DomainName:
@@ -81,10 +81,33 @@ Parameters:
     Type: String
     Default: ''
     Description: Optional address of the insurance-checks feed, read on the daily refresh
+  SharedIssuer:
+    Type: String
+    Default: ''
+    Description: >-
+      One account for everything. To sign people in with the accounts of an existing directory (the Helixona AI
+      Assistant's), its issuer address, for example https://cognito-idp.us-east-1.amazonaws.com/us-east-1_AbCdEfGhI.
+      deploy.sh fills these four in. Empty gives the dashboard its own separate accounts
+  SharedDomain:
+    Type: String
+    Default: ''
+    Description: Host of that directory's sign-in pages, for example name.auth.us-east-1.amazoncognito.com
+  SharedClientId:
+    Type: String
+    Default: ''
+    Description: The app client created for this dashboard in that directory
+  SharedClientSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+  AllowedGroups:
+    Type: String
+    Default: ''
+    Description: Groups of the directory whose members may open the dashboard, separated by commas. Empty lets in everyone who can sign in
   EntraTenantId:
     Type: String
     Default: ''
-    Description: Optional. Microsoft 365 tenant ID, to offer "sign in with Microsoft"
+    Description: Optional, own accounts only. Microsoft 365 tenant ID, to offer "sign in with Microsoft"
   EntraClientId:
     Type: String
     Default: ''
@@ -94,7 +117,9 @@ Parameters:
     NoEcho: true
 
 Conditions:
-  UseEntra: !Not [!Equals [!Ref EntraClientId, '']]
+  SharedSignIn: !Not [!Equals [!Ref SharedClientId, '']]
+  OwnSignIn: !Equals [!Ref SharedClientId, '']
+  UseEntra: !And [!Equals [!Ref SharedClientId, ''], !Not [!Equals [!Ref EntraClientId, '']]]
   MfaRequired: !Equals [!Ref RequireMfa, 'true']
   HasAlert: !Not [!Equals [!Ref AlertTo, '']]
   HasSesRegion: !Not [!Equals [!Ref SesRegion, '']]
@@ -172,8 +197,11 @@ Resources:
                 'aws:SecureTransport': 'false'
 
   # ---------- sign-in ----------
+  # Either the dashboard signs people in with an existing directory (SharedSignIn: nothing is created here, the
+  # load balancer talks to that directory), or it gets a directory of its own (the four resources below).
   UserPool:
     Type: AWS::Cognito::UserPool
+    Condition: OwnSignIn
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -208,6 +236,7 @@ Resources:
 
   UserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
+    Condition: OwnSignIn
     Properties:
       Domain: !Ref CognitoDomainPrefix
       UserPoolId: !Ref UserPool
@@ -231,6 +260,7 @@ Resources:
 
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
+    Condition: OwnSignIn
     Properties:
       UserPoolId: !Ref UserPool
       ClientName: !Sub '${AWS::StackName}-load-balancer'
@@ -303,7 +333,6 @@ Resources:
 
   HttpsListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
-    DependsOn: UserPoolDomain
     Properties:
       LoadBalancerArn: !Ref LoadBalancer
       Port: 443
@@ -312,16 +341,31 @@ Resources:
       Certificates:
         - CertificateArn: !Ref CertificateArn
       DefaultActions:
-        - Type: authenticate-cognito
-          Order: 1
-          AuthenticateCognitoConfig:
-            UserPoolArn: !GetAtt UserPool.Arn
-            UserPoolClientId: !Ref UserPoolClient
-            UserPoolDomain: !Ref CognitoDomainPrefix
-            OnUnauthenticatedRequest: authenticate
-            Scope: openid email
-            SessionCookieName: AWSELBAuthSessionCookie
-            SessionTimeout: !Ref SessionSeconds
+        - !If
+          - SharedSignIn
+          - Type: authenticate-oidc
+            Order: 1
+            AuthenticateOidcConfig:
+              Issuer: !Ref SharedIssuer
+              AuthorizationEndpoint: !Sub 'https://${SharedDomain}/oauth2/authorize'
+              TokenEndpoint: !Sub 'https://${SharedDomain}/oauth2/token'
+              UserInfoEndpoint: !Sub 'https://${SharedDomain}/oauth2/userInfo'
+              ClientId: !Ref SharedClientId
+              ClientSecret: !Ref SharedClientSecret
+              OnUnauthenticatedRequest: authenticate
+              Scope: openid email
+              SessionCookieName: AWSELBAuthSessionCookie
+              SessionTimeout: !Ref SessionSeconds
+          - Type: authenticate-cognito
+            Order: 1
+            AuthenticateCognitoConfig:
+              UserPoolArn: !GetAtt UserPool.Arn
+              UserPoolClientId: !Ref UserPoolClient
+              UserPoolDomain: !Ref UserPoolDomain
+              OnUnauthenticatedRequest: authenticate
+              Scope: openid email
+              SessionCookieName: AWSELBAuthSessionCookie
+              SessionTimeout: !Ref SessionSeconds
         - Type: forward
           Order: 2
           TargetGroupArn: !Ref SiteTargetGroup
@@ -400,8 +444,9 @@ Resources:
         Variables:
           DATA_BUCKET: !Sub '${AWS::StackName}-data-${AWS::AccountId}'
           SITE_URL: !Sub 'https://${DomainName}'
-          COGNITO_DOMAIN: !Sub '${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'
-          COGNITO_CLIENT_ID: !Ref UserPoolClient
+          COGNITO_DOMAIN: !If [SharedSignIn, !Ref SharedDomain, !Sub '${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com']
+          COGNITO_CLIENT_ID: !If [SharedSignIn, !Ref SharedClientId, !Ref UserPoolClient]
+          ALLOWED_GROUPS: !Ref AllowedGroups
           SESSION_COOKIE: AWSELBAuthSessionCookie
 
   SiteInvokePermission:
@@ -600,6 +645,9 @@ Outputs:
   BucketName:
     Value: !Ref DataBucket
   UserPoolId:
+    Condition: OwnSignIn
     Value: !Ref UserPool
+  SignIn:
+    Value: !If [SharedSignIn, !Sub 'accounts of ${SharedIssuer}', 'its own accounts']
   PipelineFunctionName:
     Value: !Ref PipelineFunction

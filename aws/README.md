@@ -3,7 +3,9 @@
 This folder puts the company overview inside Helixona's own AWS account instead of a public page and a
 scheduled assistant session:
 
-- **Private.** The dashboard is only shown after signing in. Nothing in storage is public.
+- **Private, with one account for everything.** The dashboard is only shown after signing in, and people sign in
+  with the account they already have for the Helixona AI Assistant (ai.helixona.com): same e-mail, same password,
+  same authenticator app. Nothing in storage is public.
 - **Refreshes itself.** Staff drop the eCW exports on an upload page; about two minutes later the figures are current.
 - **Monday e-mail from AWS.** The same weekly report, sent by a schedule in California time.
 
@@ -56,7 +58,8 @@ What is in the bucket:
    counts once the agreement is in place. This is a decision for Helixona's compliance owner, not a technical step.
 2. **An address**, for example `dashboard.helixona.com`, and someone who can add two DNS records for it.
 3. **The SES sender** already used for the Monday e-mail, in the same account.
-4. **Who gets access.** A list of e-mail addresses. Nobody can register on their own.
+4. **Who gets access.** A list of e-mail addresses of people who have a Helixona AI Assistant account. Having an
+   account is not enough to open the dashboard: each person is added to the `dashboard` group (see below).
 
 ## Deploying
 
@@ -88,11 +91,16 @@ Give people access:
 bash aws/add_user.sh person@helixona.com another@helixona.com
 ```
 
-Each person receives an e-mail with a temporary password, chooses their own on first sign-in and, with the
-default settings, registers an authenticator app for the second step.
+This adds each person to the group that may open the dashboard. They sign in with their Helixona AI Assistant
+account; nothing new to remember. Someone who has no account yet gets one first in the Assistant
+(ai.helixona.com → Administration → Users). `bash aws/add_user.sh --list` shows who has access and
+`bash aws/add_user.sh --remove person@helixona.com` takes it away without touching the rest of their account.
+Anyone else who signs in sees a page saying their account has no access to the company overview.
 
-The sign-in page gets Helixona's logo and colours from `aws/login-style.json` (the last step of `deploy.sh`).
-If that step fails, the sign-in page keeps the plain AWS look and still works.
+The last step of `deploy.sh` gives the dashboard's sign-in page Helixona's logo and colours
+(`aws/login-classic.css`, or `aws/login-style.json` where the directory uses the newer pages). Only the
+dashboard's own sign-in page is styled; the Assistant's is not touched. If that step fails, the sign-in page keeps
+the plain AWS look and still works.
 
 Running `deploy.sh` again later is how updates are applied. It never overwrites the figures already in the
 bucket.
@@ -122,8 +130,8 @@ The job records each week it has sent, so a second run for the same week does no
 - **Worklist:** the "Worklist" button in the dashboard header downloads the workbook with patient detail.
 - **If a refresh fails:** the address in `ALERT_TO` gets a short e-mail (no file contents); the detail is in
   CloudWatch Logs under `/aws/lambda/helixona-dashboard-pipeline`. The dashboard keeps the last good data.
-- **Taking access away:** `aws cognito-idp admin-disable-user --user-pool-id <pool id> --username person@helixona.com`
-  (the pool id is in the stack's outputs).
+- **Taking access away:** `bash aws/add_user.sh --remove person@helixona.com`. Disabling the person in the
+  Assistant's Administration page closes everything at once; an open dashboard session ends within the hour.
 
 ## Cost
 
@@ -133,8 +141,11 @@ storage, sign-in and e-mail are cents at this volume.
 ## Security choices, in short
 
 - Sign-in is required for every page and file; the load balancer enforces it before anything reaches the code.
-- Accounts are created by an administrator only; passwords of 12+ characters and an authenticator-app code
-  (`REQUIRE_MFA=true`); sessions end after eight hours; a "Sign out" button ends them earlier.
+- One directory of accounts for every Helixona tool (the Assistant's): created by an administrator only, with a
+  password and an authenticator-app code. The dashboard is registered there as one more application and only
+  lets in members of the groups in `ALLOWED_GROUPS` (`dashboard` by default), so not everyone who uses the
+  Assistant sees billing, finance or the worklist. Sessions end after eight hours; "Sign out" ends them earlier.
+- `SHARED_POOL_NAME=` (empty) in the config gives the dashboard separate accounts of its own instead.
 - The bucket blocks all public access, encrypts everything, refuses unencrypted connections and keeps earlier
   versions for 90 days. Deleting the stack does **not** delete the bucket or the user directory.
 - Uploads go from the browser straight into the bucket through a one-time form that only accepts one file,
@@ -142,7 +153,7 @@ storage, sign-in and e-mail are cents at this volume.
 - E-mails (the weekly report and failure alerts) contain totals only, never patient detail.
 - `ALLOWED_CIDR` can limit the site to the office's network address.
 
-**Sign in with Microsoft 365 (optional, not exercised yet).** The template can add it
+**Sign in with Microsoft 365 (optional, separate accounts only, not exercised yet).** The template can add it
 (`ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, secret exported as `ENTRA_CLIENT_SECRET`). Two things to know first:
 with it, *any* account allowed by the Microsoft app registration can sign in, so access must be limited there
 ("Assignment required" on the enterprise application, and only the right people assigned); and the app
@@ -171,10 +182,11 @@ python3 -m unittest discover -s aws/tests -v
   cell for cell;
 - `template.yaml` passes `cfn-lint`; `deploy.sh` and `add_user.sh` were rehearsed against the simulator.
 
-Not tested, because it needs the real account: the CloudFormation stack itself (the simulator cannot imitate
-the sign-in service inside a stack), the Cognito sign-in pages and authenticator enrolment, the load balancer,
-real SES sending from the function's role, and the Microsoft 365 option. Expect to fix small things on the
-first real deployment.
+The stack was first created in Helixona's account on 2 Dec 2026 (separate accounts at that point): the address,
+certificate, load balancer and redirect to the sign-in page were checked from outside.
+
+Not yet confirmed on the real account: a complete sign-in through the Assistant's directory, the group check with
+real tokens, the styled sign-in page, real SES sending from the function's role, and the Microsoft 365 option.
 
 ## Not in this stage
 

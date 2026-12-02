@@ -29,6 +29,8 @@ S3 = boto3.client("s3", region_name=REGION, endpoint_url=LOCAL or f"https://s3.{
 _u = urllib.parse.urlsplit(S3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": "x"}))
 BUCKET_ORIGIN = f"{_u.scheme}://{_u.netloc}"    # where the browser sends uploads and fetches the occasional large file
 COOKIE = os.environ.get("SESSION_COOKIE", "AWSELBAuthSessionCookie")
+# When the dashboard shares its accounts with other Helixona tools, only members of these groups may open it.
+ALLOWED_GROUPS = {g.strip() for g in os.environ.get("ALLOWED_GROUPS", "").split(",") if g.strip()}
 
 TYPES = {".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
@@ -48,7 +50,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' {b}; style-src 'se
 
 
 def respond(status, body=b"", ctype="text/plain; charset=utf-8", headers=None, encoded=False):
-    names = {200: "OK", 204: "No Content", 302: "Found", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 500: "Server Error"}
+    names = {200: "OK", 204: "No Content", 302: "Found", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 500: "Server Error"}
     if isinstance(body, str): body = body.encode("utf-8")
     h = {"Content-Type": ctype, "Cache-Control": "no-store", **SECURITY, **(headers or {})}
     if ctype.startswith("text/html"): h["Content-Security-Policy"] = CSP
@@ -60,16 +62,39 @@ def as_json(obj, status=200):
     return respond(status, json.dumps(obj), "application/json; charset=utf-8")
 
 
-def who(headers):
-    """E-mail of the signed-in person, from the token the load balancer adds. Not verified again here:
-    only the load balancer can call this function."""
-    token = headers.get("x-amzn-oidc-data", "")
+def claims_of(token):
+    """What a token says, without checking its signature again: only the load balancer can call this function,
+    and it has already checked the sign-in and replaces these headers on every request."""
     try:
         part = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-        return str(claims.get("email") or claims.get("username") or claims.get("sub") or "unknown")
+        return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
     except Exception:
-        return "unknown"
+        return {}
+
+
+def who(headers):
+    """E-mail of the signed-in person, from the token the load balancer adds."""
+    c = claims_of(headers.get("x-amzn-oidc-data", ""))
+    return str(c.get("email") or c.get("username") or c.get("sub") or "unknown")
+
+
+def allowed(headers):
+    """True when the signed-in person belongs to one of the groups that may open the dashboard."""
+    if not ALLOWED_GROUPS: return True
+    groups = claims_of(headers.get("x-amzn-oidc-accesstoken", "")).get("cognito:groups") or []
+    return bool(ALLOWED_GROUPS & set(groups if isinstance(groups, list) else [groups]))
+
+
+NO_ACCESS = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helixona Company Overview</title><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050505;color:#151515;font:16px/1.55 "Segoe UI",system-ui,sans-serif;padding:16px;box-sizing:border-box}
+main{background:#fff;border-radius:14px;padding:36px 32px;max-width:440px;text-align:center}
+h1{font:400 26px Georgia,serif;margin:0 0 12px}p{margin:0 0 14px;color:#4b4a46}
+a{display:inline-block;margin-top:8px;background:#d4b77a;color:#121212;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase;border-radius:10px;padding:11px 18px}
+</style></head><body><main><h1>No access to the company overview</h1>
+<p>You are signed in as <strong>__EMAIL__</strong>, but this account has not been given access to the company overview.</p>
+<p>Ask an administrator to add it. Your Helixona account works as usual everywhere else.</p>
+<a href="/logout">Sign out</a></main></body></html>"""
 
 
 def send_object(key, headers, download_name=None, head=False):
@@ -140,10 +165,14 @@ def route(event):
         return respond(405, "Method not allowed", headers={"Allow": "GET, HEAD"})
     head = method == "HEAD"
     try:
+        if path == "/logout": return logout()
+        if not allowed(headers):        # signed in, but not one of the people this dashboard is for: nothing else is served
+            if path.startswith("/api/"): return as_json({"error": "This account has no access to the company overview."}, 403)
+            safe = re.sub(r"[^A-Za-z0-9@._+-]", "", who(headers))[:120]
+            return respond(403, NO_ACCESS.replace("__EMAIL__", safe), "text/html; charset=utf-8")
         if path in ("", "/", "/index.html"): return send_object("site/index.html", headers, head=head)
         if path in ("/upload", "/upload/", "/upload.html"): return send_object("site/upload.html", headers, head=head)
         if path == "/api/me": return as_json({"email": who(headers)})
-        if path == "/logout": return logout()
         if path == "/api/upload-url": return upload_form(query, who(headers))
         if path == "/api/status":
             try: return respond(200, S3.get_object(Bucket=BUCKET, Key="status.json")["Body"].read(), "application/json; charset=utf-8")

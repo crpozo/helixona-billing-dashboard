@@ -1,0 +1,15 @@
+.logo-customizable { max-width: 70%; max-height: 40%; }
+.banner-customizable { padding: 28px 0px 28px 0px; background-color: #050505; }
+.label-customizable { font-weight: 500; color: #151515; }
+.textDescription-customizable { padding-top: 10px; padding-bottom: 10px; display: block; font-size: 17px; color: #151515; }
+.idpDescription-customizable { padding-top: 10px; padding-bottom: 10px; display: block; font-size: 16px; color: #151515; }
+.legalText-customizable { color: #8b857a; font-size: 11px; }
+.submitButton-customizable { font-size: 14px; font-weight: bold; margin: 20px 0px 10px 0px; height: 44px; width: 100%; color: #121212; background-color: #d4b77a; border-radius: 10px; }
+.submitButton-customizable:hover { color: #121212; background-color: #c9a961; }
+.errorMessage-customizable { padding: 5px; font-size: 14px; width: 100%; background: #fff7f7; border: 2px solid #b23b3b; color: #b23b3b; }
+.inputField-customizable { width: 100%; height: 40px; color: #151515; background-color: #fff; border: 1px solid #d9d1bf; border-radius: 10px; }
+.inputField-customizable:focus { border-color: #b89b5e; outline: 0; }
+.redirect-customizable { text-align: center; }
+.passwordCheck-notValid-customizable { color: #b23b3b; }
+.passwordCheck-valid-customizable { color: #1f7a3a; }
+.background-customizable { background-color: #fff; }
