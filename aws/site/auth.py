@@ -84,6 +84,8 @@ def map_error(e):
     name = e.response.get("Error", {}).get("Code", "") if isinstance(e, ClientError) else ""
     message = e.response.get("Error", {}).get("Message", "") if isinstance(e, ClientError) else ""
     if name == "NotAuthorizedException":
+        if re.search("secret hash|client secret|client .* is not|does not exist", message, re.I):      # our registration or its secret is wrong, not the person
+            print("AUTH MISCONFIGURED", message[:120]); return AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
         if re.search("session", message, re.I): return AuthError("session_expired", 401, "Your sign-in session has expired. Please start again.")
         if re.search("temporary password has expired", message, re.I):
             return AuthError("temporary_password_expired", 401, "Your temporary password has expired. Ask an administrator for a new invitation or a new temporary password.")
@@ -95,7 +97,12 @@ def map_error(e):
     if name == "InvalidPasswordException": return AuthError("password_policy", 400, "Use at least 12 characters with upper and lower case letters, a number and a symbol.")
     if name in ("CodeMismatchException", "ExpiredCodeException", "EnableSoftwareTokenMFAException"): return AuthError("invalid_code", 400, "The code is incorrect or has expired.")
     if name in ("LimitExceededException", "TooManyRequestsException"): return AuthError("rate_limited", 429, "Too many attempts. Please wait a few minutes and try again.")
-    if name == "InvalidParameterException": return AuthError("bad_request", 400, "Invalid request.")
+    if name == "InvalidParameterException":
+        if re.search("flow not enabled", message, re.I):
+            print("AUTH MISCONFIGURED", message[:120]); return AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
+        return AuthError("bad_request", 400, "Invalid request.")
+    if name == "ResourceNotFoundException":
+        print("AUTH MISCONFIGURED", message[:120]); return AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
     print("AUTH UNAVAILABLE", name or type(e).__name__)
     return AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
 

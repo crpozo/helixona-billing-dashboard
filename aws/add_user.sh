@@ -2,7 +2,8 @@
 # Gives people access to the dashboard.
 #     bash aws/add_user.sh person@helixona.com another@helixona.com
 #     bash aws/add_user.sh --remove person@helixona.com
-#     bash aws/add_user.sh --list
+#     bash aws/add_user.sh --list                 who may open the dashboard
+#     bash aws/add_user.sh --accounts             every Helixona account that exists (to find the right address)
 #
 # One account for everything: people sign in with their Helixona AI Assistant account, and this script only adds
 # them to the group that may open the dashboard. Someone who has no account yet gets one first, in the Assistant:
@@ -17,12 +18,18 @@ POOL_REGION=${SHARED_POOL_REGION:-us-east-1}
 GROUPS_ALLOWED=${ALLOWED_GROUPS-dashboard}
 GROUP=${GROUPS_ALLOWED%%,*}
 ACTION=add
-case "${1:-}" in --remove) ACTION=remove; shift;; --list) ACTION=list; shift;; esac
-[ "$ACTION" = "list" ] || [ $# -gt 0 ] || { echo "Usage: bash aws/add_user.sh [--remove] person@helixona.com [more addresses]   |   bash aws/add_user.sh --list"; exit 1; }
+case "${1:-}" in --remove) ACTION=remove; shift;; --list) ACTION=list; shift;; --accounts) ACTION=accounts; shift;; esac
+[ "$ACTION" = "list" ] || [ "$ACTION" = "accounts" ] || [ $# -gt 0 ] || { echo "Usage: bash aws/add_user.sh [--remove] person@helixona.com [more addresses]   |   bash aws/add_user.sh --list   |   bash aws/add_user.sh --accounts"; exit 1; }
 
 cog() { aws cognito-idp --region "$POOL_REGION" "$@"; }
 POOL=$(cog list-user-pools --max-results 60 --query "UserPools[?Name=='$POOL_NAME'].Id | [0]" --output text)
 [ -n "$POOL" ] && [ "$POOL" != "None" ] || { echo "The directory of Helixona accounts \"$POOL_NAME\" is not in this AWS account."; exit 1; }
+if [ "$ACTION" = "accounts" ]; then
+  echo "Helixona accounts (the ones people use for the Assistant). CONFIRMED = has signed in; FORCE_CHANGE_PASSWORD = invited, not signed in yet:"
+  cog list-users --user-pool-id "$POOL" --query 'Users[].[Attributes[?Name==`email`].Value | [0], UserStatus, Enabled]' --output text \
+    | awk '{ printf "   %-40s %s%s\n", $1, $2, ($3 == "False" ? "  (disabled)" : "") }' | sort
+  exit 0
+fi
 [ -n "$GROUP" ] || { echo "ALLOWED_GROUPS is empty: everyone with a Helixona account can already open the dashboard."; exit 0; }
 if [ "$ACTION" = "list" ]; then
   echo "May open the dashboard (group \"$GROUP\"):"
@@ -31,7 +38,8 @@ if [ "$ACTION" = "list" ]; then
 fi
 for email in "$@"; do
   if ! cog admin-get-user --user-pool-id "$POOL" --username "$email" >/dev/null 2>&1; then
-    echo "$email has no Helixona account yet. Create it in the Assistant (ai.helixona.com > Administration > Users), then run this again."
+    echo "$email has no Helixona account. Use the address the person signs in to ai.helixona.com with (bash aws/add_user.sh --accounts lists them),"
+    echo "   or create the account first in the Assistant: ai.helixona.com > Administration > Users."
     continue
   fi
   if [ "$ACTION" = "remove" ]; then

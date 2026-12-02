@@ -185,6 +185,11 @@ class SigningIn(Base):
         for bad in ({}, {"email": "x"}, {"email": "a@b.co"}, {"email": "a@b.co", "password": ""}, {"email": "a@b.co", "password": "x" * 300}, {"email": ["a@b.co"], "password": "x"}):
             self.assertEqual(self.post("/api/auth/password/signin", bad)[0], 400, bad)
 
+    def test_a_broken_registration_is_not_reported_as_a_wrong_password(self):
+        self.auth._secret = "not-the-real-secret"
+        status, out, _ = self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": GOOD})
+        self.assertEqual((status, out["error"]["code"]), (502, "auth_unavailable"))
+
     def test_a_correct_account_outside_the_group_is_told_and_gets_no_session(self):
         status, out = self.sign_in("nurse@example.com")
         self.assertEqual((status, out["error"]["code"]), (403, "no_access")); self.assertIn("has not been given access", out["error"]["message"])
