@@ -88,7 +88,8 @@ rm -rf build && mkdir -p build/site build/pipeline/scripts
 cp aws/site/handler.py build/site/
 cp aws/pipeline/handler.py build/pipeline/
 cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
-python3 -m pip install --quiet --upgrade --target build/pipeline -r aws/pipeline/requirements.txt
+# (--no-warn-conflicts: these packages go into the function's folder, not into this machine's Python)
+python3 -m pip install --quiet --upgrade --no-warn-conflicts --disable-pip-version-check --target build/pipeline -r aws/pipeline/requirements.txt
 find build -name '__pycache__' -type d -prune -exec rm -rf {} +
 (cd build/site && zip -qr ../site.zip .)
 (cd build/pipeline && zip -qr ../pipeline.zip .)
@@ -161,6 +162,7 @@ Upload page    $(out UploadPage)
 
 Still to do by hand
  1. DNS: add a CNAME record   $DOMAIN  ->  $(out LoadBalancerAddress)
+    (in the DNS provider: type CNAME, name "${DOMAIN%%.*}", value the address after the arrow)
  2. Give people access:       bash aws/add_user.sh person@helixona.com another@helixona.com
  3. Monday e-mail from AWS is "${WEEKLY_EMAIL:-disabled}". Switch the old Monday job off first, then set
     WEEKLY_EMAIL=enabled in $CONFIG and run this script again.
