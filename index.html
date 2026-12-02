@@ -302,7 +302,17 @@ button.ghost.gold:hover{background:#dcc48f}
 .card.collapsed>:not(.card-head){display:none!important}
 .card.collapsed>.card-head{margin-bottom:0}
 .card.collapsed>.card-head .hint,.card.collapsed>.card-head .legend{display:none}
-.card.collapsed{padding-top:20px;padding-bottom:20px}
+.card.collapsed{padding-top:16px;padding-bottom:16px}
+.card.collapsible>.card-head{cursor:pointer}
+.card.collapsible>.card-head .legend,.card.collapsible>.card-head select{cursor:auto}
+.card.collapsed>.card-head h2{font-size:19px}
+.card.collapsed>.card-head .eyebrow{display:none}
+.card.collapsed:hover{border-color:var(--gold)}
+.card.collapsed .col-btn{top:12px}
+.more-rows{display:block;margin:10px auto 0;border:1px solid var(--border);background:transparent;color:var(--ink-2);border-radius:999px;padding:6px 16px;font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.more-rows:hover{border-color:var(--gold);color:var(--ink)}
+button.ghost.icon{padding:7px 9px;display:inline-grid;place-items:center;line-height:0}
+button.ghost.icon svg{width:18px;height:18px;display:block}
 .col-tools{display:flex;gap:18px;justify-content:flex-end;margin:-14px 0 14px}
 .filters.tab-off + .col-tools{margin-top:22px}
 .col-tools .toggle{margin-top:0}
@@ -345,7 +355,7 @@ button.ghost.gold:hover{background:#dcc48f}
       <div class="hdr-right">
         <div class="meta" id="meta"></div>
         <button class="ghost gold" id="aiBtn" type="button">✦ AI analysis</button>
-        <button class="ghost" id="themeBtn" type="button" aria-label="Toggle dark mode">Dark mode</button>
+        <button class="ghost icon" id="themeBtn" type="button" aria-label="Switch to dark mode" title="Switch to dark mode"></button>
       </div>
     </header>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Sections of the dashboard"></nav>
@@ -359,12 +369,6 @@ button.ghost.gold:hover{background:#dcc48f}
     <label>Service <div class="ms" id="fVisit"></div></label>
     <button class="ghost reset" id="reset" type="button">Reset</button>
     <div class="scope" id="scope"></div>
-    <div class="basis" id="basisGuide"><strong>Two ways to count money on this page.</strong> Every card carries a label saying which one it uses.
-      <div class="basis-grid">
-        <div><span class="pill basis-pill svc">By date of service</span> <strong>How well each month of work gets paid.</strong> A claim belongs to the month the patient was seen; “Collected” is everything paid on it up to the export date, whenever the money arrived. Answers: <em>are September’s visits being paid?</em> Recent months always look low because insurers take 30–90 days.</div>
-        <div><span class="pill basis-pill cash">By deposit date</span> <strong>What actually arrived at the bank.</strong> Money is counted on the day it was deposited, whatever visit it paid for. Answers: <em>what came in last week, and from whom?</em> See <a href="#bankSection">Deposits in the bank account</a> and <a href="#insByPayer">What insurance money came in, by payer</a>.</div>
-      </div>
-      The two never match for a short period: last week’s deposits pay for visits from weeks or months ago. The <a href="#reconSection">Bank vs. eCW</a> table is where they are reconciled.</div>
   </section>
 
     <div class="col-tools"><button class="toggle" id="expAll" type="button">Expand all sections</button><button class="toggle" id="colAll" type="button">Collapse all sections</button></div>
@@ -784,10 +788,13 @@ button.ghost.gold:hover{background:#dcc48f}
 
   // ---------- theme ----------
   const root = document.documentElement;
-  const applyTheme = t => { if(t) root.setAttribute('data-theme',t); else root.removeAttribute('data-theme'); el('themeBtn').textContent = (root.getAttribute('data-theme')==='dark' || (!root.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches)) ? 'Light mode' : 'Dark mode'; };
+  const ICON = { moon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
+                 sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>' };
+  const isDark = () => root.getAttribute('data-theme')==='dark' || (!root.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+  const applyTheme = t => { if(t) root.setAttribute('data-theme',t); else root.removeAttribute('data-theme'); const b=el('themeBtn'), d=isDark(); b.innerHTML=d?ICON.sun:ICON.moon; const say=d?'Switch to light mode':'Switch to dark mode'; b.title=say; b.setAttribute('aria-label',say); };
   let savedTheme=null; try{ savedTheme = localStorage.getItem('hx-theme'); }catch(e){}
   applyTheme(savedTheme);
-  el('themeBtn').onclick = () => { const dark = el('themeBtn').textContent==='Light mode'; const t = dark?'light':'dark'; try{ localStorage.setItem('hx-theme',t);}catch(e){} applyTheme(t); render(); };
+  el('themeBtn').onclick = () => { const t = isDark()?'light':'dark'; try{ localStorage.setItem('hx-theme',t);}catch(e){} applyTheme(t); render(); };
 
   // ---------- filters ----------
   // Period presets are relative to today; the data only runs through the report date, which the scope line states.
@@ -994,6 +1001,10 @@ button.ghost.gold:hover{background:#dcc48f}
     const tb=h('tbody');
     rows.forEach(r=>{ const trr=h('tr',{class:(r._class||'')+(opts.onRow&&(!r._class||r._row)?' clickable':'')}); if(opts.onRow&&(!r._class||r._row)){ trr.tabIndex=0; trr.addEventListener('click',()=>opts.onRow(r)); trr.addEventListener('keydown',e=>{ if(e.key==='Enter') opts.onRow(r); }); } cols.forEach(c=>{ const td=h('td',{class:c.num?'n':''}); const v=c.render?c.render(r):r[c.key]; if(v&&v.nodeType) td.append(v); else td.textContent=v; trr.append(td); }); tb.append(trr); });
     t.append(tb); wrap.append(t);
+    const extra=[...tb.children].filter((tr,i)=>i>=12&&!/\btotal\b/.test(tr.className));
+    if(!opts.all&&tb.children.length>15&&extra.length>2){ let shown=false; const more=h('button',{class:'more-rows',type:'button'});
+      const paint=()=>{ extra.forEach(tr=>{ tr.hidden=!shown; }); more.textContent=shown?'Show fewer rows':`Show all ${tb.children.length} rows`; more.setAttribute('aria-expanded',String(shown)); };
+      more.onclick=()=>{ shown=!shown; paint(); }; paint(); container.append(more); }
     if(opts.empty && !rows.length) container.append(h('div',{class:'empty',text:opts.empty}));
   }
   const inlineBar = (v, max, cls) => { const d=h('div',{class:'inline-bar'}); d.append(h('i',{class:cls||'',style:`width:${max>0?Math.max(0,Math.min(100,v/max*100)):0}%`})); return d; };
@@ -1695,17 +1706,19 @@ button.ghost.gold:hover{background:#dcc48f}
 
   // Every card can be folded. The choice is remembered on this device only.
   function makeCollapsible(){
-    let saved={}; try{ saved=JSON.parse(localStorage.getItem('hx-collapsed')||'{}'); }catch(e){}
-    const keep=()=>{ try{ localStorage.setItem('hx-collapsed',JSON.stringify(saved)); }catch(e){} };
+    // Accordions: a tab shows its key figures and a list of section titles; a section opens with a click on its title bar.
+    let open={}; try{ open=JSON.parse(localStorage.getItem('hx-open')||'{}'); }catch(e){}
+    const keep=()=>{ try{ localStorage.setItem('hx-open',JSON.stringify(open)); }catch(e){} };
     document.querySelectorAll('.wrap .card').forEach(card=>{ if(card.dataset.col) return;
       let head=card.querySelector(':scope > .card-head');
       if(!head){ const h2=card.querySelector(':scope > h2'); if(!h2) return; head=h('div',{class:'card-head'}); const box=h('div'); card.insertBefore(head,h2); box.append(h2); const nx=head.nextElementSibling; if(nx&&nx.matches('p.hint')) box.append(nx); head.append(box); }
       const h2=head.querySelector('h2'); if(!h2) return; card.dataset.col='1'; card.classList.add('collapsible');
-      const key=card.id||h2.textContent.trim(); const btn=h('button',{class:'col-btn',type:'button','aria-label':'Collapse or expand this section'});
-      const set=on=>{ card.classList.toggle('collapsed',on); btn.setAttribute('aria-expanded',String(!on)); btn.title=on?'Expand this section':'Collapse this section'; };
-      const flip=()=>{ const on=!card.classList.contains('collapsed'); set(on); if(on) saved[key]=1; else delete saved[key]; keep(); };
-      btn.onclick=flip; h2.addEventListener('click',flip); head.append(btn); set(!!saved[key]); });
-    const all=on=>{ document.querySelectorAll('.wrap .card.collapsible').forEach(card=>{ const holder=card.closest('[data-tab]'); if(holder&&holder.classList.contains('tab-off')) return; card.classList.toggle('collapsed',on); const b=card.querySelector(':scope > .card-head > .col-btn'); if(b) b.setAttribute('aria-expanded',String(!on)); const k=card.id||card.querySelector('h2').textContent.trim(); if(on) saved[k]=1; else delete saved[k]; }); keep(); };
+      const key=card.id||h2.textContent.trim(); const btn=h('button',{class:'col-btn',type:'button','aria-label':'Open or close this section'});
+      const set=shut=>{ card.classList.toggle('collapsed',shut); btn.setAttribute('aria-expanded',String(!shut)); btn.title=shut?'Open this section':'Close this section'; };
+      const flip=()=>{ const shut=!card.classList.contains('collapsed'); set(shut); if(shut) delete open[key]; else open[key]=1; keep(); };
+      head.addEventListener('click',e=>{ if(e.target.closest('.legend, select, a, input, label, button:not(.col-btn)')) return; flip(); });
+      head.append(btn); set(!open[key]); });
+    const all=shut=>{ document.querySelectorAll('.wrap .card.collapsible').forEach(card=>{ const holder=card.closest('[data-tab]'); if(holder&&holder.classList.contains('tab-off')) return; card.classList.toggle('collapsed',shut); const b=card.querySelector(':scope > .card-head > .col-btn'); if(b) b.setAttribute('aria-expanded',String(!shut)); const k=card.id||card.querySelector('h2').textContent.trim(); if(shut) delete open[k]; else open[k]=1; }); keep(); };
     el('colAll').onclick=()=>all(true); el('expAll').onclick=()=>all(false);
   }
 
@@ -1961,7 +1974,6 @@ button.ghost.gold:hover{background:#dcc48f}
   fetch('api/auth/session',opts).then(json).then(function(me){
     var box=document.querySelector('.hdr-right'), before=document.getElementById('themeBtn');
     var add=function(text,href,title){ if(!box) return; var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
-    add('Upload reports','upload','Drop the eCW exports here to refresh the dashboard');
     fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); } }).catch(function(){});
     add('Sign out','logout','Signed in as '+(me.email||''));
     // While someone is using the page the session is kept open; after the idle time the page signs out by itself.
