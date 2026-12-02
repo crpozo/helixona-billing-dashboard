@@ -4,10 +4,12 @@
 #     bash aws/add_user.sh --remove person@helixona.com
 #     bash aws/add_user.sh --list                 who may open the dashboard
 #     bash aws/add_user.sh --accounts             every Helixona account that exists (to find the right address)
-#     bash aws/add_user.sh --create "Full Name" person@helixona.com
+#     bash aws/add_user.sh --create "Full Name" person@helixona.com [staff|admin]
 #                                                 a NEW Helixona account, made the way the Assistant's Administration
-#                                                 page makes one (staff role, invitation e-mail with a temporary
-#                                                 password), and access to the dashboard in the same step
+#                                                 page makes one (invitation e-mail with a temporary password), and
+#                                                 access to the dashboard in the same step. The role is the person's
+#                                                 role in the Assistant: staff (the default) or admin, who also manages
+#                                                 its users. For an account that already exists it only sets the role.
 #
 # One account for everything: people sign in with their Helixona AI Assistant account, and this script only adds
 # them to the group that may open the dashboard. Someone who has no account yet gets one first, in the Assistant:
@@ -35,19 +37,27 @@ if [ "$ACTION" = "accounts" ]; then
   exit 0
 fi
 if [ "$ACTION" = "create" ]; then
-  [ $# -eq 2 ] && [[ "$2" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] && [[ ! "$1" =~ @ ]] || { echo 'Usage: bash aws/add_user.sh --create "Full Name" person@helixona.com'; exit 1; }
+  role=${3:-staff}
+  { [ $# -ge 2 ] && [ $# -le 3 ] && [[ "$2" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] && [[ ! "$1" =~ @ ]] && [[ "$role" =~ ^(staff|admin)$ ]]; } \
+    || { echo 'Usage: bash aws/add_user.sh --create "Full Name" person@helixona.com [staff|admin]'; exit 1; }
   name=$1; email=$(tr '[:upper:]' '[:lower:]' <<<"$2")
   if cog admin-get-user --user-pool-id "$POOL" --username "$email" >/dev/null 2>&1; then
-    echo "$email already has a Helixona account; nothing was created."
+    echo "$email already has a Helixona account; no new one was created."
   else
     cog admin-create-user --user-pool-id "$POOL" --username "$email" --desired-delivery-mediums EMAIL \
       --user-attributes "Name=email,Value=$email" Name=email_verified,Value=true "Name=name,Value=$name" --query User.UserStatus --output text >/dev/null
-    cog admin-add-user-to-group --user-pool-id "$POOL" --username "$email" --group-name staff
     echo "Created the Helixona account $email ($name). The invitation with a temporary password is on its way to that address."
-    echo "   It also works for the Assistant (ai.helixona.com), as staff."
+  fi
+  # the Assistant's own rule: everyone is in "staff"; an administrator is in "admin" as well
+  cog admin-add-user-to-group --user-pool-id "$POOL" --username "$email" --group-name staff
+  if [ "$role" = "admin" ]; then
+    cog admin-add-user-to-group --user-pool-id "$POOL" --username "$email" --group-name admin
+    echo "   Role in the Assistant (ai.helixona.com): admin. It can manage the Assistant's users and see its audit and usage."
+  else
+    echo "   Role in the Assistant (ai.helixona.com): staff."
   fi
   [ -z "$GROUP" ] || { cog admin-add-user-to-group --user-pool-id "$POOL" --username "$email" --group-name "$GROUP"; echo "$email can now open the dashboard."; }
-  echo "   First sign-in at the dashboard: the temporary password, then a new password, then the authenticator setup (QR code)."
+  echo "   First sign-in: the temporary password, then a new password, then the authenticator setup (QR code)."
   exit 0
 fi
 [ -n "$GROUP" ] || { echo "ALLOWED_GROUPS is empty: everyone with a Helixona account can already open the dashboard."; exit 0; }
