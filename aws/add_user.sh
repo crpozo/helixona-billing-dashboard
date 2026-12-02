@@ -37,9 +37,17 @@ if [ "$ACTION" = "list" ]; then
   exit 0
 fi
 for email in "$@"; do
-  if ! cog admin-get-user --user-pool-id "$POOL" --username "$email" >/dev/null 2>&1; then
-    echo "$email has no Helixona account. Use the address the person signs in to ai.helixona.com with (bash aws/add_user.sh --accounts lists them),"
-    echo "   or create the account first in the Assistant: ai.helixona.com > Administration > Users."
+  if ! found=$(cog admin-get-user --user-pool-id "$POOL" --username "$email" 2>&1 >/dev/null); then
+    if grep -q "UserNotFoundException" <<<"$found"; then
+      echo "There is no Helixona account with the address $email."
+      echo "   The address has to be exactly the one the person types to sign in to ai.helixona.com."
+      start=${email%%@*}; start=${start:0:3}
+      similar=$(cog list-users --user-pool-id "$POOL" --filter "email ^= \"$start\"" --query 'Users[].Attributes[?Name==`email`].Value | []' --output text 2>/dev/null | tr '\t' ' ')
+      [ -n "$similar" ] && [ "$similar" != "None" ] && echo "   Accounts that start the same way: $similar"
+      echo "   All accounts:  bash aws/add_user.sh --accounts     New account: ai.helixona.com > Administration > Users"
+    else
+      echo "Could not look up $email. What AWS answered: $(tail -1 <<<"$found" | cut -c1-200)"
+    fi
     continue
   fi
   if [ "$ACTION" = "remove" ]; then
