@@ -70,13 +70,15 @@ git clone https://github.com/crpozo/helixona-billing-dashboard.git
 cd helixona-billing-dashboard && cp aws/config.example.env aws/config.env
 ```
 
-Fill in `aws/config.env` (address, sender, recipients), then:
+Fill in `aws/config.env` (at least the address and the sender; each setting is explained in the file), then:
 
 ```bash
 bash aws/deploy.sh
 ```
 
-The first run requests the certificate and prints one DNS record to add; it stops there. A few minutes after
+The script first shows which AWS account it is signed in to and asks before creating anything. It can also be run
+from your own computer if the AWS command line tool there is signed in to Helixona's account with administrator
+rights. The first run requests the certificate and prints one DNS record to add; it stops there. A few minutes after
 the record exists, run the same command again. That run creates everything (about five minutes) and ends by
 printing the second DNS record (the address → the load balancer) and the next steps.
 

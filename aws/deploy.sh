@@ -16,16 +16,41 @@ set -a; . "$CONFIG"; set +a
 
 STACK=${STACK:-helixona-dashboard}
 REGION=${REGION:-us-west-2}
-: "${DOMAIN:?Set DOMAIN in $CONFIG}"
-: "${SES_FROM:?Set SES_FROM in $CONFIG}"
+MISSING=""
+[ -n "${DOMAIN:-}" ] || MISSING="$MISSING DOMAIN"
+[ -n "${SES_FROM:-}" ] || MISSING="$MISSING SES_FROM"
+if [ -n "$MISSING" ]; then
+  echo "Nothing was created. Open $CONFIG, fill in:$MISSING"
+  echo "and run this script again. Each setting is explained in that file."
+  exit 1
+fi
 [[ "$STACK" =~ ^[a-z][a-z0-9-]{2,22}$ ]] || { echo "STACK must be 3-23 lowercase letters, digits or dashes."; exit 1; }
 export AWS_DEFAULT_REGION=$REGION AWS_PAGER=""
 
 say() { printf '\n== %s\n' "$*"; }
 out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
 
-ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-say "Account $ACCOUNT, region $REGION, stack $STACK"
+# ---- 0. which AWS account is this? Nothing is created before a person has seen it and said yes. ----
+command -v aws >/dev/null || { echo "The AWS command line tool is not installed here. AWS CloudShell has it ready."; exit 1; }
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text 2>/dev/null) || {
+  echo "The AWS command line tool is not signed in. Sign in (or set AWS_PROFILE in $CONFIG) and run this again."; exit 1; }
+WHO=$(aws sts get-caller-identity --query Arn --output text)
+NAME=$(aws iam list-account-aliases --query 'AccountAliases[0]' --output text 2>/dev/null || true); [ "$NAME" != "None" ] || NAME=""
+say "AWS account $ACCOUNT${NAME:+ ($NAME)}, region $REGION, signed in as ${WHO##*:}"
+if [ -n "${EXPECTED_ACCOUNT:-}" ] && [ "$EXPECTED_ACCOUNT" != "$ACCOUNT" ]; then
+  echo "$CONFIG says the dashboard belongs in account $EXPECTED_ACCOUNT, but this session is signed in to $ACCOUNT. Nothing was created."; exit 1
+fi
+# The sender is the quickest sign of being in the right account: it has to be verified there.
+ADDRESS=$(sed -E 's/.*<([^>]+)>.*/\1/' <<<"$SES_FROM")
+if ! aws sesv2 get-email-identity --region "${SES_REGION:-$REGION}" --email-identity "$ADDRESS" >/dev/null 2>&1 &&
+   ! aws sesv2 get-email-identity --region "${SES_REGION:-$REGION}" --email-identity "${ADDRESS##*@}" >/dev/null 2>&1; then
+  echo "   Note: $ADDRESS is not a verified sender in this account and region. If this is the wrong account, stop here."
+fi
+if [ "${YES:-}" != "1" ]; then
+  [ -t 0 ] || { echo "Run this in a terminal to confirm, or set YES=1."; exit 1; }
+  read -r -p "Create or update the dashboard \"$STACK\" at $DOMAIN in this account? [y/N] " OK
+  [[ "$OK" =~ ^[Yy] ]] || { echo "Stopped. Nothing was created."; exit 0; }
+fi
 
 # ---- 1. certificate for the address ----
 CERT=${CERTIFICATE_ARN:-}
@@ -54,7 +79,7 @@ VPC=${VPC_ID:-}
 SUBNETS=${SUBNET_IDS:-}
 # Two zones are enough, and each extra one adds a public address that is billed by the hour.
 [ -n "$SUBNETS" ] || SUBNETS=$(aws ec2 describe-subnets --filters Name=vpc-id,Values="$VPC" Name=default-for-az,Values=true \
-                                 --query 'sort_by(Subnets,&AvailabilityZone)[].SubnetId' --output text | tr -s '[:space:]' '\n' | grep . | head -2 | paste -sd, -)
+                                 --query 'sort_by(Subnets,&AvailabilityZone)[].SubnetId' --output text | tr -s '[:space:]' '\n' | grep . | sed -n '1,2p' | paste -sd, -)
 [ "$(tr ',' '\n' <<<"$SUBNETS" | grep -c .)" -ge 2 ] || { echo "Two public subnets are needed; found: '$SUBNETS'. Set SUBNET_IDS in $CONFIG."; exit 1; }
 
 # ---- 3. package the two functions ----
