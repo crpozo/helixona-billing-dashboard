@@ -17,7 +17,7 @@ import base64, http.server, importlib.util, os, sys, threading, time, urllib.par
 HERE = os.path.dirname(os.path.abspath(__file__)); AWS_DIR = os.path.dirname(HERE); REPO = os.path.dirname(AWS_DIR)
 PORT = int(os.environ.get("PORT", "8080")); AWS_PORT = int(os.environ.get("S3_PORT", "5001"))
 BUCKET = "helixona-dashboard-data-000000000000"
-sys.path[:0] = [HERE, os.path.join(AWS_DIR, "site")]
+sys.path[:0] = [HERE, os.path.join(AWS_DIR, "site"), os.path.join(AWS_DIR, "pipeline"), os.path.join(AWS_DIR, "shared")]
 import fake_directory
 
 os.environ.update(DATA_BUCKET=BUCKET, S3_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}", DYNAMODB_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}", SECRETS_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}",
@@ -26,6 +26,7 @@ os.environ.update(DATA_BUCKET=BUCKET, S3_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PO
                   SES_FROM="reports@example.com", HELIXONA_DASHBOARD_URL=f"http://127.0.0.1:{PORT}/", SITE_URL=f"http://127.0.0.1:{PORT}",
                   AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT, ALLOWED_GROUPS="dashboard",
                   SESSION_TABLE="helixona-dashboard-sessions", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in", INSECURE_COOKIES="1",
+                  CONNECT_PREFIX="helixona-dashboard/connect-",
                   SESSION_IDLE_SECONDS=os.environ.get("SESSION_IDLE_SECONDS", "900"))
 os.environ.pop("AWS_SESSION_TOKEN", None)
 
@@ -42,9 +43,10 @@ def main():
     s3 = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT_URL"], region_name="us-west-2")
     s3.create_bucket(Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "us-west-2"})
     s3.put_bucket_cors(Bucket=BUCKET, CORSConfiguration={"CORSRules": [{"AllowedOrigins": ["*"], "AllowedMethods": ["POST"], "AllowedHeaders": ["*"]}]})
-    for f in ("index.html", "data.js", "checks.js", "logo-on-dark.png", "logo-on-light.png"):
+    for f in ("index.html", "data.js", "checks.js", "finance.js", "inquiries.js", "logo-on-dark.png", "logo-on-light.png"):
         s3.upload_file(os.path.join(REPO, f), BUCKET, "site/" + f)
     s3.upload_file(os.path.join(AWS_DIR, "upload.html"), BUCKET, "site/upload.html")
+    s3.upload_file(os.path.join(AWS_DIR, "connections.html"), BUCKET, "site/connections.html")
     s3.upload_file(os.path.join(REPO, "logo-on-dark.png"), BUCKET, "site/public/logo.png")
     for root, _, names in os.walk(os.path.join(AWS_DIR, "public")):
         for n in names:

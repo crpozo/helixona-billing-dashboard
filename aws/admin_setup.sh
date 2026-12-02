@@ -37,6 +37,8 @@ S_POOL=$(cog list-user-pools --max-results 60 --query "UserPools[?Name=='$POOL_N
 [ -n "$S_POOL" ] && [ "$S_POOL" != "None" ] || { echo "The directory of Helixona accounts \"$POOL_NAME\" is not in this AWS account ($POOL_REGION). Nothing was changed."; exit 1; }
 
 AUTO=${AUTO_DEPLOY:-}
+# Automatic deployment that is already switched on is kept up to date without asking again.
+if [ -z "$AUTO" ] && aws cloudformation describe-stacks --stack-name "$STACK-ci" >/dev/null 2>&1; then AUTO=yes; fi
 if [ "${YES:-}" != "1" ]; then
   [ -t 0 ] || { echo "Run this in a terminal to confirm, or set YES=1 (and AUTO_DEPLOY=yes or no)."; exit 1; }
   read -r -p "Register the dashboard \"$STACK\" with the directory \"$POOL_NAME\" and deploy it at $DOMAIN? [y/N] " OK

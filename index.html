@@ -415,7 +415,20 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       <div class="legend"><span class="pill todo" id="qbPill">Not connected yet</span></div>
     </div>
     <div class="pl" id="qbTable" style="margin-top:12px"></div>
-    <div class="todo-note" id="qbEmpty"><strong>Waiting for QuickBooks.</strong> Total income by source, monthly expenses by category and net profit or loss come from the QuickBooks Profit and Loss report (Accounting method: Cash · Display columns by: Months). Until it is loaded, the table above shows the same three questions from the bank statements, where “money out” is one total with no categories.</div>
+    <div class="todo-note" id="qbEmpty"><strong>Waiting for QuickBooks.</strong> Total income by source, monthly expenses by category and net profit or loss come from the QuickBooks Profit and Loss report (Accounting method: Cash · Display columns by: Months). Until it is loaded, the table above shows the same three questions from the bank statements, where “money out” is one total with no categories. <a class="private-only" href="connections" hidden>Connect QuickBooks</a></div>
+  </section>
+
+  <section class="card section" id="qbBalanceSection" data-basis="none" data-tab="finance" hidden>
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">QuickBooks</div><h2>Balance sheet: what the company owns and owes</h2><p class="hint" id="qbBalanceHint"></p></div>
+    </div>
+    <div class="pl" id="qbBalanceTable" style="margin-top:12px"></div>
+  </section>
+  <section class="card section" id="qbArSection" data-basis="none" data-tab="finance" hidden>
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">QuickBooks</div><h2>Money customers owe, by how late it is</h2><p class="hint" id="qbArHint"></p></div>
+    </div>
+    <div id="qbArTable" style="margin-top:12px"></div>
   </section>
 
   <!-- ===== New patient journey tab ===== -->
@@ -444,7 +457,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       <div class="legend ctl-row"><label style="display:flex;gap:8px;align-items:center;font-size:13px" id="mktPeriodWrap" hidden>Inquiries received <select id="mktPeriod" aria-label="Period of the inquiries"></select></label><span class="pill todo" id="mktPill">Not connected yet</span></div>
     </div>
     <div id="mktMonths" style="margin-top:12px"></div>
-    <div class="todo-note" id="mktNote"><strong>No data is loaded for this tab yet.</strong> It fills in from the admissions tracker (the workbook the patient advisor keeps): inquiries by month, where each one stands, how they heard about Helixona and the steps up to the first appointment. Only counts are shown, never names.</div>
+    <div class="todo-note" id="mktNote"><strong>No data is loaded for this tab yet.</strong> It fills in from the admissions tracker (the workbook the patient advisor keeps): inquiries by month, where each one stands, how they heard about Helixona and the steps up to the first appointment. Only counts are shown, never names. <a class="private-only" href="connections" hidden>Connect the tracker in SharePoint</a></div>
   </section>
   <section class="grid two section" data-tab="marketing">
     <div class="card" data-basis="none">
@@ -1822,7 +1835,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   const shiftIdx=(months,idx,by)=>{ const map=Object.fromEntries(months.map((m,i)=>[m,i])); const out=idx.map(i=>{ const [y,mo]=months[i].split('-').map(Number); const d=new Date(y,mo-1-by,1); return map[d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')]; }); return out.every(x=>x!=null)?out:null; };
   function plTable(node, model, gran, mode){
     node.innerHTML=''; const ps=periodsOf(model.months,gran); const step=gran==='month'?1:gran==='quarter'?3:12; const wrap=h('div',{class:'table-wrap'}); const t=h('table'); const thead=h('thead'); const hr=h('tr'); hr.append(h('th',{text:''}));
-    ps.forEach(p=>hr.append(h('th',{class:'n',text:p.label+(p.partial?' *':'')}))); thead.append(hr); t.append(thead); const tb=h('tbody'); const sumAt=(vals,idx)=>idx.reduce((a,i)=>a+(vals[i]||0),0);
+    ps.forEach(p=>hr.append(h('th',{class:'n',text:p.label+(p.partial?' *':'')}))); thead.append(hr); t.append(thead); const tb=h('tbody'); const sumAt=model.stock?((vals,idx)=>vals[idx[idx.length-1]]||0):((vals,idx)=>idx.reduce((a,i)=>a+(vals[i]||0),0));
     model.lines.forEach(L=>{ const tr=h('tr',{class:L.head?'pl-head':L.total?'pl-total':''}); tr.append(h('td',{class:L.depth?'pl-d'+L.depth:'',text:L.name}));
       ps.forEach(p=>{ const td=h('td',{class:'n'}); if(!L.head){ const v=sumAt(L.values,p.idx);
           if(mode==='amount') td.textContent=fmt.usd(v);
@@ -1858,6 +1871,14 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     if(Q&&Q.months&&Q.lines){ el('qbEmpty').hidden=true; el('qbPill').textContent=`QuickBooks · ${Q.basis||'Cash'} basis`; el('qbPill').className='pill'; plTable(el('qbTable'),Q,finGran,finMode);
       el('qbHint').textContent=`QuickBooks Profit and Loss, ${Q.basis||'cash'} basis, ${fmt.monthLong(Q.months[0])} to ${fmt.monthLong(Q.months[Q.months.length-1])}${Q.asOf?' · exported '+Q.asOf:''}. Uses the same Month / Quarter / Year and comparison switches as the table above.`; }
     else { el('qbEmpty').hidden=false; el('qbTable').innerHTML=''; }
+    const BS=Q&&Q.balanceSheet, AR=Q&&Q.arAging;
+    el('qbBalanceSection').hidden=!BS; el('qbArSection').hidden=!AR;
+    if(BS){ plTable(el('qbBalanceTable'),BS,finGran,finMode);
+      el('qbBalanceHint').textContent=`From the QuickBooks “Balance Sheet” report, ${BS.basis||'Cash'} basis, as read on ${BS.asOf}. Each column is the balance at the end of that month; a quarter or a year shows its last month. The same Month / Quarter / Year and comparison switches above apply.`; }
+    if(AR){ const mx=Math.max(1,...AR.totals.map(Math.abs));
+      table(el('qbArTable'),[{label:'How late',render:r=>h('strong',{text:r.k})},{label:'Amount owed',num:1,render:r=>fmt.usd(r.v)},{label:'Share',num:1,render:r=>r.total?'100%':fmt.pct(AR.total?r.v/AR.total:NaN)},{label:'',render:r=>r.total?'':inlineBar(Math.abs(r.v),mx)}],
+        [...AR.buckets.map((k,i)=>({k:/^\d+\s*-\s*\d+$/.test(k)?k.replace(/\s*-\s*/,'–')+' days late':/^(\d+) and over$/i.test(k)?k.replace(/^(\d+) and over$/i,'$1 days late or more'):k==='Current'?'Not late yet':k,v:AR.totals[i]})),{k:'Total',v:AR.total,total:1,_class:'total'}],{all:1});
+      el('qbArHint').textContent=`From the QuickBooks “A/R aging summary” as of ${AR.asOf}: ${fmt.int(AR.customersWithBalance)} customers owe something; the five largest hold ${fmt.pct(AR.top5Share)} of it. Totals only: customer names stay in QuickBooks. This is what QuickBooks has invoiced; insurance claims are in the Billing tab.`; }
   }
   const m5=m=>m.slice(4);
 
@@ -1976,6 +1997,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     var add=function(text,href,title){ if(!box) return; var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
     fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); } }).catch(function(){});
     add('Sign out','logout','Signed in as '+(me.email||''));
+    document.querySelectorAll('.private-only').forEach(function(a){ a.hidden=false; });
+    // the header stays short: the pages for whoever feeds the dashboard are a quiet line at the bottom
+    var foot=document.createElement('p'); foot.className='hint'; foot.style.cssText='text-align:center;margin:28px 0 8px';
+    [['Connections','connections'],['Upload reports','upload']].forEach(function(l,i){ if(i) foot.append(' · '); var a=document.createElement('a'); a.href=l[1]; a.textContent=l[0]; a.style.color='inherit'; foot.append(a); });
+    foot.append(' · signed in as '+(me.email||'')); var wraps=document.querySelectorAll('.wrap'); wraps[wraps.length-1].append(foot);
     // While someone is using the page the session is kept open; after the idle time the page signs out by itself.
     var idle=(me.idleTimeoutSeconds||900)*1000, last=Date.now(), told=Date.now();
     ['pointerdown','pointermove','keydown','wheel','scroll','touchstart'].forEach(function(ev){ addEventListener(ev,function(){ last=Date.now(); },{passive:true,capture:true}); });

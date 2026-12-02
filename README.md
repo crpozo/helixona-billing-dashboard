@@ -98,7 +98,17 @@ The page is one file (`index.html`) organised in tabs; every card can be collaps
 | Marketing / Inquiries | Inquiries by month and outcome, steps completed up to the first appointment, referral sources with their approval rate, and who is asking (insurance, county, level, priority); advertising return is not connected | admissions tracker |
 | New patients & 9-month program | Progress of patients through the Assessment & Plan steps; program approval and sign-up are not in eCW | eCW 13.07 and 361.05 |
 
-### QuickBooks profit and loss (`finance.js`)
+### QuickBooks (`finance.js`)
+
+On the private site QuickBooks is connected once (see [aws/README.md](aws/README.md), "Connections") and the three
+reports arrive by themselves: Profit and Loss, Balance Sheet and the A/R aging summary. `scripts/build_finance.py`
+turns the reports, as QuickBooks' reports interface returns them, into `finance.js`:
+
+```bash
+python3 scripts/build_finance.py --pl ProfitAndLoss.json --balance BalanceSheet.json --aging AgedReceivables.json --out finance.js
+```
+
+### The shape of `finance.js`
 
 The Finance tab renders `window.FINANCE_DATA` when it is defined. Once the first QuickBooks export is converted, save it as `finance.js` and add `<script src="finance.js"></script>` next to `checks.js` in `index.html`:
 

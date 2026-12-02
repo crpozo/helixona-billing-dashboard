@@ -114,8 +114,9 @@ the Assistant is changed), stores that registration's secret where only the dash
 on automatic deployment, and deploys. The very first deployment requests the certificate and prints one DNS record
 to add; it stops there until the record exists. A deployment never overwrites the figures already in the bucket.
 
-Run it again only if the sign-in settings change. Everything else is applied by `bash aws/deploy.sh`, by hand or
-automatically.
+Run it again when the sign-in settings change **or when a new version adds permissions** (it says so in the notes
+of that version): it brings the cap on the dashboard's roles up to date and deploys. Everything else is applied by
+`bash aws/deploy.sh`, by hand or automatically.
 
 ### Automatic deployment
 
@@ -138,6 +139,59 @@ Worth knowing before switching it on: whoever can push to `main` can change what
 code that reads the uploaded reports, so the GitHub account needs two-step sign-in and the list of people who can
 push should stay short. The repository is public, so are the logs of each run; addresses and the account number are
 masked in them. `aws cloudformation delete-stack --stack-name helixona-dashboard-ci` switches it off.
+
+## Connections: QuickBooks and the tracker in SharePoint
+
+The dashboard can read two outside sources by itself every morning (and on demand), from Helixona's own AWS account:
+
+| Connection | What it reads | Where it shows |
+|---|---|---|
+| QuickBooks Online | Profit and Loss (cash, by month), Balance Sheet, Accounts receivable aging summary | Finance tab |
+| Microsoft 365 | the admissions tracker workbook in SharePoint / OneDrive | Marketing / Inquiries tab |
+
+Both are read-only. Customer names (QuickBooks) and patient names (tracker) are never copied into the dashboard's
+data files; only totals and counts are. How it works is described at the top of `aws/shared/connections.py`.
+
+Each connection needs three things, once:
+
+**1. Register the dashboard with the service** (whoever administers it; about ten minutes each).
+
+*QuickBooks*, at [developer.intuit.com](https://developer.intuit.com), signed in with an Intuit account that has
+access to Helixona's QuickBooks:
+
+1. Create an app for **QuickBooks Online (Accounting)**, for example "Helixona Dashboard".
+2. Open its **Production** keys. Intuit first asks a short questionnaire about the app (it is an internal tool for
+   one company; launch and disconnect address: `https://dashboard.helixona.com/connections`).
+3. Add this redirect URI: `https://dashboard.helixona.com/connect/quickbooks/callback`
+4. Keep the **Client ID** and **Client secret** (Production) for step 2 below.
+
+*Microsoft 365*, at [entra.microsoft.com](https://entra.microsoft.com) → App registrations → New registration:
+
+1. Name "Helixona Dashboard", accounts in this organisation only, redirect URI of type **Web**:
+   `https://dashboard.helixona.com/connect/microsoft/callback`
+2. On the app's overview, keep the **Application (client) ID** and the **Directory (tenant) ID**.
+3. Certificates & secrets → New client secret → keep its **Value** (it is shown once).
+4. API permissions → Microsoft Graph → Delegated → add **Files.Read.All** and **offline_access**. If the tenant
+   requires it, an administrator presses "Grant admin consent". (Delegated means the dashboard can read what the
+   person who connects can already open, nothing more.)
+
+**2. Store those values in AWS** (an administrator of the AWS account, in CloudShell). What is typed for a secret is
+not shown and is not written anywhere else:
+
+```bash
+cd ~/helixona-billing-dashboard && git pull && bash aws/connect_setup.sh
+```
+
+**3. Press Connect** on `https://dashboard.helixona.com/connections` (there is a link at the bottom of the dashboard):
+"Connect QuickBooks" and sign in on Intuit's page choosing Helixona's company; paste the link to the tracker
+workbook, save it, then "Connect Microsoft 365" and sign in with an account that can open that workbook.
+"Read them now" brings the data straight away; after that it is read every morning at 5:00 (California).
+
+If a permission is revoked or expires, the page says "Needs attention" and the tab keeps its last figures until
+someone presses Connect again. "Disconnect" removes the permission from AWS at once.
+
+Not confirmed against the real services yet: the code follows Intuit's and Microsoft's published sign-in and
+reports interfaces and is tested against stand-ins, but the first real connection is the real test.
 
 ### Switching the Monday e-mail over
 
@@ -220,7 +274,7 @@ the first runs may show one that is missing). Expect to fix small things when th
 
 ## Not in this stage
 
-- Reading bank statements and QuickBooks automatically.
+- Reading bank statements automatically.
 - The insurance-checks feed: its server currently asks for a PIN. Once it can be read by the pipeline
   (`CHECKS_FEED_URL`), the daily run picks it up. Until then, upload its JSON export on the upload page.
 - Pulling the reports out of eCW automatically.

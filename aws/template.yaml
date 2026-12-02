@@ -402,6 +402,14 @@ Resources:
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref SignInSecretArn
+              - Sid: KeepTheConnections              # the renewable permissions for QuickBooks and Microsoft 365 (the Connections page)
+                Effect: Allow
+                Action: [secretsmanager:GetSecretValue, secretsmanager:PutSecretValue]
+                Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AWS::StackName}/connect-*'
+              - Sid: StartTheRefreshOnRequest        # "Read them now" on the Connections page
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-pipeline'
 
   SiteFunction:
     Type: AWS::Lambda::Function
@@ -431,6 +439,8 @@ Resources:
           SESSION_TABLE: !Ref SessionTable
           SESSION_IDLE_SECONDS: !Ref SessionIdleSeconds
           SESSION_ABSOLUTE_SECONDS: !Ref SessionSeconds
+          CONNECT_PREFIX: !Sub '${AWS::StackName}/connect-'
+          PIPELINE_FUNCTION: !Sub '${AWS::StackName}-pipeline'
 
   SiteInvokePermission:
     Type: AWS::Lambda::Permission
@@ -477,6 +487,10 @@ Resources:
                 Effect: Allow
                 Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
                 Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/*'
+              - Sid: UseTheConnections               # read the reports the dashboard is connected to, and keep the renewed permission
+                Effect: Allow
+                Action: [secretsmanager:GetSecretValue, secretsmanager:PutSecretValue]
+                Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AWS::StackName}/connect-*'
               - Sid: SendTheEmail
                 Effect: Allow
                 Action: ses:SendEmail
@@ -516,6 +530,8 @@ Resources:
           CHECKS_FEED_URL: !Ref ChecksFeedUrl
           HELIXONA_REPORT_TO: !Ref ReportTo
           HELIXONA_DASHBOARD_URL: !Sub 'https://${DomainName}/'
+          CONNECT_PREFIX: !Sub '${AWS::StackName}/connect-'
+          SITE_URL: !Sub 'https://${DomainName}'
 
   PipelineNoAutomaticRetry:        # a retry could send the Monday e-mail twice; the daily schedule is the retry
     Type: AWS::Lambda::EventInvokeConfig

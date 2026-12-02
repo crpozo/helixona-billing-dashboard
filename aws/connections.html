@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helixona Connections</title>
+<link rel="icon" href="logo-on-light.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{--page:#fff;--surface:#fff;--surface-2:#faf6ec;--ink:#151515;--ink-2:#4b4a46;--muted:#8b857a;--line:#e6dfcf;--gold:#d4b77a;--gold-2:#b89b5e;--ok:#1f7a3a;--bad:#b23b3b;--black:#050505}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--page:#0b0b0b;--surface:#141414;--surface-2:#262219;--ink:#f1f1ee;--ink-2:#c2beb4;--muted:#8d887d;--line:#2c2a25;--ok:#5fc27d;--bad:#e27a7a}}
+:root[data-theme="dark"]{--page:#0b0b0b;--surface:#141414;--surface-2:#262219;--ink:#f1f1ee;--ink-2:#c2beb4;--muted:#8d887d;--line:#2c2a25;--ok:#5fc27d;--bad:#e27a7a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 "Jost","Segoe UI",system-ui,sans-serif}
+.top{background:var(--black);color:#f6f5f3;padding:20px 16px}
+.top div{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.top img{height:30px}.top h1{font:500 28px "Cormorant Garamond",Georgia,serif;margin:0;flex:1}
+.top a{color:var(--gold);text-decoration:none;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+main{max-width:860px;margin:0 auto;padding:28px 16px 72px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:22px}
+h2{font:600 25px "Cormorant Garamond",Georgia,serif;margin:0 0 6px}
+p{margin:0 0 12px;color:var(--ink-2)}
+.drop{border:2px dashed var(--gold);border-radius:14px;padding:34px 16px;text-align:center;background:var(--surface-2);cursor:pointer}
+.drop.over{background:var(--surface);border-style:solid}
+.drop strong{display:block;font-size:17px;color:var(--ink)}
+button{font:inherit;font-size:13px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;background:var(--gold);color:#121212;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;margin-top:12px}
+ul{list-style:none;margin:16px 0 0;padding:0}
+li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+li span:first-child{overflow-wrap:anywhere}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}.wait{color:var(--muted)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{overflow-wrap:anywhere}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:500}
+@media (max-width:640px){
+  .card{padding:18px 16px}
+  thead{display:none}
+  tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}
+  td{display:block;border:0;padding:2px 0}
+  td:first-child{font-weight:600}
+  td:nth-child(2)::before{content:"Data through ";color:var(--muted)}
+  td:nth-child(3)::before{content:"Last file ";color:var(--muted)}
+  td:nth-child(4)::before{content:"By ";color:var(--muted)}
+}
+.note{background:var(--surface-2);border-left:3px solid var(--gold);border-radius:0 10px 10px 0;padding:12px 16px;font-size:13.5px;color:var(--ink-2)}
+</style>
+<style>
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.state{font-weight:600}.state.on{color:var(--ok)}.state.off{color:var(--muted)}.state.bad{color:var(--bad)}
+a.btn,button.quiet{font:inherit;font-size:13px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;border-radius:10px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block}
+a.btn{background:var(--gold);color:#121212}
+button.quiet{background:transparent;color:var(--ink-2);border:1px solid var(--line);margin-top:0}
+button.row-btn{margin-top:0}
+input[type=url]{flex:1 1 320px;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);min-width:0}
+.banner{border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:14.5px}
+.banner.ok{background:#e9f5ec;color:#1f5c30}.banner.bad{background:#fbecec;color:#8a2c2c}
+ul.plain{list-style:disc;margin:8px 0 0 20px;padding:0;color:var(--ink-2);font-size:14px}ul.plain li{display:list-item;border:0;padding:2px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="top"><div><img src="logo-on-dark.png" alt="Helixona"><h1>Connections</h1><a href="/">Back to the dashboard</a><a href="/logout">Sign out</a></div></div>
+<main>
+  <div class="banner" id="banner" role="status" hidden></div>
+
+  <section class="card" id="qb">
+    <h2>QuickBooks</h2>
+    <p>Brings three reports into the Finance tab every morning: <strong>Profit and Loss</strong> (cash basis, by month), <strong>Balance Sheet</strong> and <strong>Accounts receivable aging summary</strong>. Read-only: nothing is ever changed in QuickBooks, and customer names stay there.</p>
+    <p class="state off" data-state>Checking…</p>
+    <div class="row" data-actions></div>
+  </section>
+
+  <section class="card" id="ms">
+    <h2>Microsoft 365 · admissions tracker</h2>
+    <p>Reads the tracker workbook in SharePoint every morning and fills the Marketing tab with counts only: inquiries, outcomes, referral sources and steps. Names, phones and notes never leave the workbook. Read-only.</p>
+    <p class="state off" data-state>Checking…</p>
+    <div class="row"><input type="url" id="link" placeholder="Link to the tracker workbook in SharePoint" aria-label="Link to the tracker workbook in SharePoint"><button type="button" class="row-btn" id="saveLink">Save link</button></div>
+    <div class="row" data-actions></div>
+    <p style="margin-top:12px;font-size:13.5px">The person who connects must be able to open that workbook with their own Microsoft account. The dashboard can then read what that person can read, nothing more.</p>
+  </section>
+
+  <section class="card">
+    <h2>Bring the data now</h2>
+    <p>The connected reports are read every morning at 5:00 (California). To read them right away:</p>
+    <div class="row"><button type="button" class="row-btn" id="pull">Read them now</button><span id="pullNote" style="color:var(--ink-2);font-size:14px"></span></div>
+    <ul class="plain" id="msgs"></ul>
+  </section>
+
+  <div class="note"><strong>How a connection works.</strong> Pressing Connect takes you to the service’s own sign-in page; the dashboard never sees your password. The service gives the dashboard a renewable read-only permission, kept in Helixona’s AWS account. Disconnect here, or remove the app inside QuickBooks or Microsoft, and it stops working at once.</div>
+</main>
+<script>
+(function(){
+  var q=new URLSearchParams(location.search), banner=document.getElementById('banner');
+  var names={quickbooks:'QuickBooks',microsoft:'Microsoft 365'};
+  if(q.get('ok')){ banner.textContent=(names[q.get('ok')]||'The service')+' is connected. Its data arrives with the next reading; press “Read them now” to bring it right away.'; banner.className='banner ok'; banner.hidden=false; }
+  else if(q.get('problem')){ banner.textContent=q.get('problem'); banner.className='banner bad'; banner.hidden=false; }
+  if(q.toString()) history.replaceState(null,'',location.pathname);
+  var opts={credentials:'same-origin',cache:'no-store'};
+  function post(path,body){ return fetch(path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Requested-With':'helixona'},body:JSON.stringify(body||{})})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok) throw new Error((j.error&&j.error.message)||'That did not work. Try again.'); return j; }); }); }
+  function show(msg,good){ banner.textContent=msg; banner.className='banner '+(good?'ok':'bad'); banner.hidden=false; scrollTo(0,0); }
+  function card(id,key,s){
+    var box=document.getElementById(id), st=box.querySelector('[data-state]'), act=box.querySelector('[data-actions]'); act.textContent='';
+    var link=function(text,cls){ var a=document.createElement('a'); a.className=cls||'btn'; a.href='/connect/'+key; a.textContent=text; act.append(a); };
+    if(!s.registered){ st.textContent='Not set up yet. An administrator registers the dashboard with '+s.label+' once (aws/connect_setup.sh); then the Connect button appears here.'; st.className='state off'; return; }
+    if(s.connected){ st.textContent=(s.problem?'Needs attention: '+s.problem+'. ':'Connected')+(s.problem?'':' by '+(s.by||'someone')+' on '+(s.at||'')+'.'); st.className='state '+(s.problem?'bad':'on');
+      link(s.problem?'Connect again':'Reconnect'); var b=document.createElement('button'); b.type='button'; b.className='quiet'; b.textContent='Disconnect';
+      b.onclick=function(){ post('/api/connections/disconnect',{service:key}).then(load).catch(function(e){ show(e.message); }); }; act.append(b); }
+    else { st.textContent='Not connected.'; st.className='state off'; link('Connect '+s.label); }
+  }
+  function load(){ return fetch('/api/connections',opts).then(function(r){ if(r.status===401){ location.href='/login?next=%2Fconnections'; throw 0; } return r.json(); }).then(function(s){
+      card('qb','quickbooks',s.quickbooks); card('ms','microsoft',s.microsoft);
+      var f=document.getElementById('link'); if(document.activeElement!==f) f.value=s.microsoft.fileUrl||''; }); }
+  function messages(){ fetch('/api/status',opts).then(function(r){ return r.json(); }).then(function(s){ var ul=document.getElementById('msgs'); ul.textContent='';
+      (s.messages||[]).filter(function(m){ return /QuickBooks|tracker/i.test(m); }).forEach(function(m){ var li=document.createElement('li'); li.textContent=m; ul.append(li); });
+      if(s.refreshedAt){ var li=document.createElement('li'); li.textContent='Last reading: '+s.refreshedAt+' (California time).'; ul.append(li); } }).catch(function(){}); }
+  document.getElementById('saveLink').onclick=function(){ post('/api/connections/tracker-link',{url:document.getElementById('link').value.trim()}).then(function(){ show('Link saved.',true); return load(); }).catch(function(e){ show(e.message); }); };
+  document.getElementById('pull').onclick=function(){ var n=document.getElementById('pullNote'); n.textContent='Asked. It takes about a minute…';
+    post('/api/connections/pull').then(function(){ setTimeout(function(){ load(); messages(); n.textContent='Done reading. Open the dashboard to see the figures.'; },60000); }).catch(function(e){ n.textContent=''; show(e.message); }); };
+  load().catch(function(){}); messages();
+})();
+</script>
+</body>
+</html>

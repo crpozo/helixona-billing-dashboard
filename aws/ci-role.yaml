@@ -81,6 +81,10 @@ Resources:
             Effect: Allow
             Action: secretsmanager:GetSecretValue
             Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${DashboardStack}/sign-in-*'
+          - Sid: ItsConnections
+            Effect: Allow
+            Action: [secretsmanager:GetSecretValue, secretsmanager:PutSecretValue]
+            Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${DashboardStack}/connect-*'
           - Sid: SendTheReportEmail
             Effect: Allow
             Action: ses:SendEmail

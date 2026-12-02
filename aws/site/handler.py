@@ -18,14 +18,18 @@ Only with a session (members of the allowed groups)
   /api/status             when the data was last refreshed and from which files
   /api/upload-url         a one-time form for uploading one file to the inbox
   /api/me                 who is signed in
+  /connections            connect QuickBooks and Microsoft 365, see their state (connections.py explains how it works)
+  /connect/<service>      start the sign-in with that service; /connect/<service>/callback is where it returns
+  /api/connections/...    state, the link to the tracker, disconnect, bring the data now
 """
-import base64, datetime, gzip, json, os, re, urllib.parse
+import base64, datetime, gzip, hashlib, json, os, re, secrets, urllib.parse
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
 import auth
+import connections
 
 BUCKET = os.environ["DATA_BUCKET"]
 REGION = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-west-2"
@@ -53,7 +57,9 @@ SECURITY = {"Strict-Transport-Security": "max-age=31536000; includeSubDomains", 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' {b}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' {b}; form-action 'self' {b}; "
        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'").format(b=BUCKET_ORIGIN)
-PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html")
+PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html", "/connections")
+PIPELINE = os.environ.get("PIPELINE_FUNCTION", "")
+LAMBDA = boto3.client("lambda", endpoint_url=os.environ.get("LAMBDA_ENDPOINT_URL") or None)
 
 
 def respond(status, body=b"", ctype="text/plain; charset=utf-8", headers=None, encoded=False):
@@ -140,6 +146,75 @@ def auth_request(event, path, headers):
     return as_json(out, status, {"Set-Cookie": cookie} if cookie else None)
 
 
+def _digest(v): return hashlib.sha256(v.encode()).hexdigest()
+
+
+def connect_route(provider, back, query, session):
+    """The round trip of "Connect": out to the service's own sign-in page, and back with a one-time code.
+    The code is only accepted for the session that started the trip, within ten minutes, once."""
+    label = connections.PROVIDERS[provider]["label"]; go = lambda q: respond(302, b"", headers={"Location": "/connections?" + urllib.parse.urlencode(q)})
+    try:
+        if not back:
+            cfg = connections.load(provider)
+            if not connections.configured(cfg, provider): return go({"problem": f"{label} has not been registered yet. An administrator does that once with aws/connect_setup.sh."})
+            state = secrets.token_urlsafe(24)
+            auth.DDB.put_item(TableName=auth.TABLE, Item={"id": {"S": "st#" + _digest(state)}, "sid": {"S": _digest(session["sid"])}, "provider": {"S": provider},
+                                                          "ttl": {"N": str(auth.now() + 600)}})
+            return respond(302, b"", headers={"Location": connections.authorize_url(provider, cfg, state)})
+        get = lambda k: urllib.parse.unquote_plus(query.get(k) or "")
+        key = {"id": {"S": "st#" + _digest(get("state"))}}
+        item = auth.DDB.get_item(TableName=auth.TABLE, Key=key, ConsistentRead=True).get("Item"); auth.DDB.delete_item(TableName=auth.TABLE, Key=key)
+        if not item or item["provider"]["S"] != provider or item["sid"]["S"] != _digest(session["sid"]) or int(item["ttl"]["N"]) < auth.now():
+            return go({"problem": "That sign-in did not start from this session or took too long. Press Connect again."})
+        if query.get("error") or not get("code"): return go({"problem": f"{label} was not connected: the sign-in was cancelled or refused."})
+        extra = {}
+        if provider == "quickbooks":
+            if not re.fullmatch(r"\d{6,25}", get("realmId")): return go({"problem": "QuickBooks did not say which company was chosen. Press Connect again and pick the company."})
+            extra["realmId"] = get("realmId")
+        connections.complete(provider, get("code"), session["email"], extra)
+        auth.audit("connected", service=provider, email=session["email"])
+        return go({"ok": provider})
+    except connections.ConnectError as e:
+        auth.audit("connect_failed", service=provider, email=session["email"])
+        return go({"problem": str(e)})
+
+
+def connections_request(event, path, headers):
+    """The small actions of the Connections page. Signed-in people only, from this site's own page."""
+    session = auth.resolve(headers)
+    if not session: return as_json({"error": {"code": "unauthenticated", "message": "Not signed in"}}, 401)
+    if headers.get("x-requested-with") != "helixona" or (headers.get("origin") and SITE_URL and headers["origin"].rstrip("/") != SITE_URL):
+        return as_json({"error": {"code": "csrf", "message": "Request from another page"}}, 403)
+    try:
+        raw = event.get("body") or "{}"; body = json.loads(base64.b64decode(raw) if event.get("isBase64Encoded") else raw)
+        if not isinstance(body, dict) or len(raw) > 20_000: raise ValueError
+    except Exception:
+        return as_json({"error": {"code": "bad_request", "message": "Invalid request"}}, 400)
+    who = session["email"]
+    try:
+        return _connections_action(path, body, who)
+    except connections.ConnectError as e:
+        return as_json({"error": {"code": "not_ready", "message": str(e) + "."}}, 400)
+
+
+def _connections_action(path, body, who):
+    if path == "/api/connections/tracker-link":
+        url = str(body.get("url") or "").strip(); u = urllib.parse.urlsplit(url)
+        if url and not (u.scheme == "https" and u.netloc.lower().endswith(".sharepoint.com") and len(url) <= 800):
+            return as_json({"error": {"code": "bad_link", "message": "Paste the link to the workbook in SharePoint or OneDrive (it starts with https:// and contains sharepoint.com)."}}, 400)
+        cfg = connections.load("microsoft"); cfg["fileUrl"] = url; cfg.pop("lastError", None); connections.save("microsoft", cfg)
+        auth.audit("tracker_link_saved", email=who); return as_json({"ok": True})
+    if path == "/api/connections/disconnect":
+        provider = body.get("service")
+        if provider not in connections.PROVIDERS: return as_json({"error": {"code": "bad_request", "message": "Invalid request"}}, 400)
+        connections.disconnect(provider); auth.audit("disconnected", service=provider, email=who); return as_json({"ok": True})
+    if path == "/api/connections/pull":
+        if not PIPELINE: return as_json({"error": {"code": "unavailable", "message": "The refresh job is not set up."}}, 502)
+        LAMBDA.invoke(FunctionName=PIPELINE, InvocationType="Event", Payload=json.dumps({"mode": "refresh"}).encode())
+        auth.audit("pull_requested", email=who); return as_json({"ok": True})
+    return as_json({"error": {"code": "not_found", "message": "Resource not found"}}, 404)
+
+
 def handler(event, context=None):
     """The load balancer sends every header as a list; a plain test event sends single values. Both are accepted,
     and the answer goes back in the same shape."""
@@ -168,6 +243,7 @@ def route(event):
     # ---- open to everyone: the sign-in screen and what it needs ----
     if method == "POST":
         if path.startswith("/api/auth/"): return auth_request(event, path, headers)
+        if path.startswith("/api/connections/"): return connections_request(event, path, headers)
         return respond(405, "Method not allowed", headers={"Allow": "GET, HEAD"})
     if method not in ("GET", "HEAD"):
         return respond(405, "Method not allowed", headers={"Allow": "GET, HEAD"})
@@ -197,6 +273,10 @@ def route(event):
     if path in ("", "/", "/index.html"): return send_object("site/index.html", headers, head=head)
     if path in ("/upload", "/upload/", "/upload.html"): return send_object("site/upload.html", headers, head=head)
     if path == "/api/me": return as_json({"email": email, "name": session["name"]})
+    if path == "/connections": return send_object("site/connections.html", headers, head=head)
+    if path == "/api/connections": return as_json(connections.status())
+    m = re.fullmatch(r"/connect/(quickbooks|microsoft)(/callback)?", path)
+    if m: return connect_route(m.group(1), bool(m.group(2)), query, session)
     if path == "/api/upload-url": return upload_form(query, email)
     if path == "/api/status":
         try: return respond(200, S3.get_object(Bucket=BUCKET, Key="status.json")["Body"].read(), "application/json; charset=utf-8")
@@ -207,6 +287,6 @@ def route(event):
     if rel.startswith(("private/", "reports/")):
         if rel.startswith("private/") and not head: auth.audit("download", email=email, file=rel)
         return send_object(rel, headers, download_name=os.path.basename(rel) if rel.endswith(".xlsx") else None, head=head)
-    if rel.startswith(("inbox/", "current/", "archive/", "rejected/", "pending/", "locks/", "site/", "public/", "api/")) or rel == "status.json":
+    if rel.startswith(("inbox/", "current/", "archive/", "rejected/", "pending/", "locks/", "site/", "public/", "api/", "connect/")) or rel == "status.json":
         return respond(404, "Not found")
     return send_object("site/" + rel, headers, head=head)

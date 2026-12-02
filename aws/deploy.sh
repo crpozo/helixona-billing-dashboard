@@ -117,9 +117,9 @@ SUBNETS=${SUBNET_IDS:-}
 # ---- 3. package the two functions ----
 say "Packaging the code"
 rm -rf build && mkdir -p build/site build/pipeline/scripts
-cp aws/site/handler.py aws/site/auth.py build/site/
-cp aws/pipeline/handler.py build/pipeline/
-cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/build_tracker.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
+cp aws/site/handler.py aws/site/auth.py aws/shared/connections.py build/site/
+cp aws/pipeline/handler.py aws/pipeline/pulls.py aws/shared/connections.py build/pipeline/
+cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/build_tracker.py scripts/build_finance.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
 # (--no-warn-conflicts: these packages go into the function's folder, not into this machine's Python)
 python3 -m pip install --quiet --upgrade --no-warn-conflicts --disable-pip-version-check --target build/pipeline -r aws/pipeline/requirements.txt
 find build -name '__pycache__' -type d -prune -exec rm -rf {} +
@@ -175,6 +175,7 @@ BUCKET=$(out BucketName)
 say "Publishing the pages to the private bucket"
 for f in index.html logo-on-dark.png logo-on-light.png; do aws s3 cp --quiet "$f" "s3://$BUCKET/site/$f"; done
 aws s3 cp --quiet aws/upload.html "s3://$BUCKET/site/upload.html"
+aws s3 cp --quiet aws/connections.html "s3://$BUCKET/site/connections.html"
 aws s3 cp --quiet --recursive aws/public "s3://$BUCKET/site/public"      # the sign-in screen, its fonts and the QR-code script
 aws s3 cp --quiet logo-on-dark.png "s3://$BUCKET/site/public/logo.png"
 for f in data.js checks.js finance.js inquiries.js; do

@@ -11,7 +11,7 @@ import base64, gzip, importlib, importlib.util, json, os, shutil, sys, tempfile,
 HERE = os.path.dirname(os.path.abspath(__file__)); AWS_DIR = os.path.dirname(HERE); REPO = os.path.dirname(AWS_DIR)
 TMP = tempfile.mkdtemp(prefix="hx-test-")
 BUCKET = "helixona-dashboard-data-000000000000"
-sys.path[:0] = [HERE, os.path.join(AWS_DIR, "site")]
+sys.path[:0] = [HERE, os.path.join(AWS_DIR, "site"), os.path.join(AWS_DIR, "pipeline"), os.path.join(AWS_DIR, "shared")]
 import fake_directory, fixtures
 
 os.environ.update(DATA_BUCKET=BUCKET, WORK_DIR=os.path.join(TMP, "work"), SCRIPTS_DIR=os.path.join(REPO, "scripts"),
@@ -20,7 +20,8 @@ os.environ.update(DATA_BUCKET=BUCKET, WORK_DIR=os.path.join(TMP, "work"), SCRIPT
                   HELIXONA_REPORT_TO="one@example.com, two@example.com", HELIXONA_DASHBOARD_URL="https://dashboard.example.com/",
                   SITE_URL="https://dashboard.example.com", AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT,
                   ALLOWED_GROUPS="dashboard", SESSION_TABLE="helixona-dashboard-sessions", SESSION_IDLE_SECONDS="900", SESSION_ABSOLUTE_SECONDS="28800",
-                  SESSION_RECHECK_SECONDS="600", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in")
+                  SESSION_RECHECK_SECONDS="600", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in",
+                  CONNECT_PREFIX="helixona-dashboard/connect-", PIPELINE_FUNCTION="helixona-dashboard-pipeline")
 for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "DYNAMODB_ENDPOINT_URL", "COGNITO_ENDPOINT_URL", "SECRETS_ENDPOINT_URL", "CHECKS_FEED_URL", "INSECURE_COOKIES"): os.environ.pop(k, None)
 
 import boto3
@@ -47,7 +48,7 @@ class Base(unittest.TestCase):
         self.mock = mock_aws(); self.mock.start()
         self.s3 = boto3.client("s3", region_name="us-west-2")
         self.s3.create_bucket(Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "us-west-2"})
-        for f in ("index.html", "data.js", "checks.js"):
+        for f in ("index.html", "data.js", "checks.js", "finance.js", "inquiries.js"):
             self.s3.upload_file(os.path.join(REPO, f), BUCKET, "site/" + f)
         self.s3.upload_file(os.path.join(AWS_DIR, "upload.html"), BUCKET, "site/upload.html")
         for root, _, names in os.walk(os.path.join(AWS_DIR, "public")):
@@ -57,8 +58,10 @@ class Base(unittest.TestCase):
         self.ddb.create_table(TableName="helixona-dashboard-sessions", BillingMode="PAY_PER_REQUEST",
                               AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}], KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}])
         boto3.client("secretsmanager", region_name="us-west-2").create_secret(Name="helixona-dashboard/sign-in", SecretString=json.dumps({"clientSecret": fake_directory.SECRET}))
-        import auth
+        import auth, connections, pulls
         self.auth = importlib.reload(auth)                      # fresh clients inside the pretend AWS, fresh settings
+        self.conn = importlib.reload(connections); self.pulls = importlib.reload(pulls)
+        self.web = []; self.conn.http = lambda *a, **k: self.fake_web(*a, **k)      # QuickBooks and Microsoft are stand-ins too
         self.directory = fake_directory.Directory()
         self.auth.IDP = self.auth.ADMIN = self.directory        # the accounts directory is the stand-in
         self.clock = [1_800_000_000]; self.auth.now = lambda: self.clock[0]
@@ -93,6 +96,15 @@ class Base(unittest.TestCase):
         if status == 200 and out.get("challenge") == "MFA":
             status, out, _ = self.post("/api/auth/password/challenge", {"email": email, "session": out["session"], "challenge": "MFA", "code": code})
         return status, out
+
+    def fake_web(self, method, url, headers=None, form=None, timeout=20):
+        raise AssertionError(f"unexpected request to {url}")
+
+    def secret(self, service, value=None):
+        sm = boto3.client("secretsmanager", region_name="us-west-2"); name = "helixona-dashboard/connect-" + service
+        if value is None: return json.loads(sm.get_secret_value(SecretId=name)["SecretString"])
+        try: sm.create_secret(Name=name, SecretString=json.dumps(value))
+        except sm.exceptions.ResourceExistsException: sm.put_secret_value(SecretId=name, SecretString=json.dumps(value))
 
     def drop(self, local, name, by="tester@example.com"):
         """What the upload page does: put a file in the inbox."""
@@ -348,6 +360,169 @@ class SiteTests(Base):
         # a plain (single-value) event is answered in the same shape
         r = self.site.handler({"httpMethod": "GET", "path": "/api/me", "headers": {}})
         self.assertIn("headers", r); self.assertNotIn("multiValueHeaders", r); self.assertEqual(r["statusCode"], 401)
+
+
+class Connections(Base):
+    """Connecting QuickBooks and Microsoft 365 from the dashboard, with both services played by stand-ins."""
+    def setUp(self):
+        super().setUp(); self.sign_in()
+        self.secret("quickbooks", {"clientId": "qb-id", "clientSecret": "qb-secret"})
+        self.secret("microsoft", {"clientId": "ms-id", "clientSecret": "ms-secret", "tenantId": "tenant-1"})
+
+    def fake_web(self, method, url, headers=None, form=None, timeout=20):
+        self.web.append((method, url, headers or {}, form))
+        if url == "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer":
+            assert headers["Authorization"] == "Basic " + base64.b64encode(b"qb-id:qb-secret").decode() and "client_secret" not in form
+            if form.get("code") == "good-code" and form["redirect_uri"] == "https://dashboard.example.com/connect/quickbooks/callback":
+                return 200, {}, json.dumps({"access_token": "a1", "refresh_token": "qb-refresh-1", "expires_in": 3600}).encode()
+            return 400, {}, json.dumps({"error": "invalid_grant"}).encode()
+        if url == "https://login.microsoftonline.com/tenant-1/oauth2/v2.0/token":
+            assert form["client_id"] == "ms-id" and form["client_secret"] == "ms-secret" and "Authorization" not in headers
+            return 200, {}, json.dumps({"access_token": "m1", "refresh_token": "ms-refresh-1"}).encode()
+        raise AssertionError(f"unexpected request to {url}")
+
+    def start(self, service):
+        r = self.get(f"/connect/{service}"); self.assertEqual(r["statusCode"], 302)
+        where = r["multiValueHeaders"]["Location"][0]; q = dict(p.split("=", 1) for p in where.split("?", 1)[1].split("&"))
+        return where, q
+
+    def test_connect_quickbooks_round_trip(self):
+        where, q = self.start("quickbooks")
+        self.assertTrue(where.startswith("https://appcenter.intuit.com/connect/oauth2?"))
+        self.assertEqual((q["client_id"], q["response_type"], q["scope"]), ("qb-id", "code", "com.intuit.quickbooks.accounting"))
+        self.assertEqual(q["redirect_uri"], "https%3A%2F%2Fdashboard.example.com%2Fconnect%2Fquickbooks%2Fcallback")
+        self.assertNotIn("qb-secret", where)
+        back = self.get("/connect/quickbooks/callback", {"code": "good-code", "state": q["state"], "realmId": "9130350000000000"})
+        self.assertEqual(back["multiValueHeaders"]["Location"], ["/connections?ok=quickbooks"])
+        saved = self.secret("quickbooks")
+        self.assertEqual((saved["refreshToken"], saved["realmId"], saved["connectedBy"]), ("qb-refresh-1", "9130350000000000", "karina@example.com"))
+        st = json.loads(body(self.get("/api/connections")))["quickbooks"]
+        self.assertEqual((st["registered"], st["connected"], st["by"]), (True, True, "karina@example.com"))
+        for secret in ("qb-secret", "qb-refresh-1", "qb-id"): self.assertNotIn(secret, body(self.get("/api/connections")).decode())      # the page never sees them
+        again = self.get("/connect/quickbooks/callback", {"code": "good-code", "state": q["state"], "realmId": "9130350000000000"})
+        self.assertIn("problem=", again["multiValueHeaders"]["Location"][0])                    # the same return trip cannot be replayed
+
+    def test_a_return_trip_is_only_accepted_from_the_session_that_started_it(self):
+        _, q = self.start("quickbooks"); mine = self.cookie
+        self.cookie = None; self.directory.users["nurse@example.com"]["groups"].append("dashboard"); self.sign_in("nurse@example.com")
+        r = self.get("/connect/quickbooks/callback", {"code": "good-code", "state": q["state"], "realmId": "9130350000000000"})
+        self.assertIn("problem=", r["multiValueHeaders"]["Location"][0]); self.assertNotIn("refreshToken", self.secret("quickbooks"))
+        self.cookie = mine
+        for bad in ({"code": "good-code", "state": "made-up", "realmId": "9130350000000000"}, {"error": "access_denied", "state": "x"}):
+            self.assertIn("problem=", self.get("/connect/quickbooks/callback", bad)["multiValueHeaders"]["Location"][0])
+        _, q = self.start("quickbooks")
+        r = self.get("/connect/quickbooks/callback", {"code": "wrong-code", "state": q["state"], "realmId": "9130350000000000"})
+        self.assertIn("did+not+accept", r["multiValueHeaders"]["Location"][0]); self.assertNotIn("refreshToken", self.secret("quickbooks"))
+        self.cookie = None
+        self.assertEqual(self.get("/connect/quickbooks")["statusCode"], 401); self.assertEqual(self.get("/api/connections")["statusCode"], 401)
+        self.assertEqual(self.get("/connections")["multiValueHeaders"]["Location"], ["/login?next=%2Fconnections"])
+
+    def test_microsoft_link_connect_and_disconnect(self):
+        self.assertEqual(self.post("/api/connections/tracker-link", {"url": "https://evil.example/x.xlsx"})[0], 400)
+        link = "https://helixona-my.sharepoint.com/:x:/r/personal/marie_helixona_com/Documents/MF%20Patient%20Tracker.xlsx?d=w1&e=abc"
+        self.assertEqual(self.post("/api/connections/tracker-link", {"url": link})[:2], (200, {"ok": True}))
+        where, q = self.start("microsoft")
+        self.assertTrue(where.startswith("https://login.microsoftonline.com/tenant-1/oauth2/v2.0/authorize?")); self.assertEqual(q["scope"], "offline_access+Files.Read.All")
+        self.get("/connect/microsoft/callback", {"code": "c", "state": q["state"]})
+        saved = self.secret("microsoft"); self.assertEqual((saved["refreshToken"], saved["fileUrl"]), ("ms-refresh-1", link))
+        self.assertEqual(self.post("/api/connections/disconnect", {"service": "microsoft"})[0], 200)
+        saved = self.secret("microsoft"); self.assertNotIn("refreshToken", saved); self.assertEqual((saved["clientId"], saved["fileUrl"]), ("ms-id", link))
+        self.assertEqual(self.post("/api/connections/disconnect", {"service": "other"})[0], 400)
+        self.assertEqual(self.post("/api/connections/pull", {}, headers={"x-requested-with": ""})[0], 403)
+
+    def test_an_unregistered_service_explains_itself(self):
+        self.secret("quickbooks", {})
+        r = self.get("/connect/quickbooks")
+        self.assertIn("has+not+been+registered", r["multiValueHeaders"]["Location"][0]); self.assertEqual(self.web, [])
+        self.assertFalse(json.loads(body(self.get("/api/connections")))["quickbooks"]["registered"])
+
+    def test_saving_before_the_setup_was_run_says_what_is_missing(self):
+        boto3.client("secretsmanager", region_name="us-west-2").delete_secret(SecretId="helixona-dashboard/connect-microsoft", ForceDeleteWithoutRecovery=True)
+        status, out, _ = self.post("/api/connections/tracker-link", {"url": "https://x-my.sharepoint.com/:x:/r/personal/a/Documents/T.xlsx"})
+        self.assertEqual(status, 400); self.assertIn("connect_setup.sh", out["error"]["message"])
+
+    def test_read_them_now_starts_the_refresh_job(self):
+        calls = []; self.site.LAMBDA = type("L", (), {"invoke": lambda self_, **kw: calls.append(kw)})()
+        self.assertEqual(self.post("/api/connections/pull", {})[:2], (200, {"ok": True}))
+        self.assertEqual((calls[0]["FunctionName"], calls[0]["InvocationType"], json.loads(calls[0]["Payload"])), ("helixona-dashboard-pipeline", "Event", {"mode": "refresh"}))
+
+
+class ConnectedRefresh(Base):
+    """The morning run reads QuickBooks and the tracker in SharePoint when they are connected."""
+    def setUp(self):
+        super().setUp()
+        self.reports = fixtures.quickbooks_reports(); self.tracker_truth = fixtures.tracker(os.path.join(self.files, "t.xlsx"))
+        self.qb_ok = True; self.graph_ok = {"shares"}
+
+    def fake_web(self, method, url, headers=None, form=None, timeout=20):
+        self.web.append((method, url, headers or {}, form)); h = headers or {}
+        if url.startswith("https://oauth.platform.intuit.com/"):
+            if not self.qb_ok or form.get("refresh_token") != self.secret("quickbooks")["refreshToken"]: return 400, {}, b'{"error":"invalid_grant"}'
+            return 200, {}, json.dumps({"access_token": "qb-access", "refresh_token": "qb-refresh-2"}).encode()
+        if url.startswith("https://quickbooks.api.intuit.com/v3/company/9130350000000000/reports/"):
+            assert h["Authorization"] == "Bearer qb-access" and "minorversion=" in url
+            name = url.split("/reports/")[1].split("?")[0]
+            if name == "ProfitAndLoss": assert "accounting_method=Cash" in url and "summarize_column_by=Month" in url
+            return 200, {}, json.dumps(self.reports[name]).encode()
+        if url.startswith("https://login.microsoftonline.com/tenant-1/"):
+            return 200, {}, json.dumps({"access_token": "ms-access", "refresh_token": form["refresh_token"]}).encode()
+        if url.startswith("https://graph.microsoft.com/v1.0/"):
+            assert h["Authorization"] == "Bearer ms-access"
+            kind = "shares" if "/shares/" in url else "sites" if "/sites/" in url else "me"
+            return (302, {"Location": "https://download.example/one-time"}, b"") if kind in self.graph_ok else (403, {}, b'{"error":{"code":"accessDenied"}}')
+        if url == "https://download.example/one-time":
+            assert "Authorization" not in h                      # the key is never sent to the download address
+            with open(os.path.join(self.files, "t.xlsx"), "rb") as f: return 200, {}, f.read()
+        raise AssertionError(f"unexpected request to {url}")
+
+    def connect(self):
+        self.secret("quickbooks", {"clientId": "qb-id", "clientSecret": "qb-secret", "refreshToken": "qb-refresh-1", "realmId": "9130350000000000"})
+        self.secret("microsoft", {"clientId": "ms-id", "clientSecret": "ms-secret", "tenantId": "tenant-1", "refreshToken": "ms-refresh-1",
+                                  "fileUrl": "https://helixona-my.sharepoint.com/:x:/r/personal/marie_helixona_com/Documents/MF%20Patient%20Tracker.xlsx?d=w1&e=abc"})
+
+    def test_nothing_is_fetched_when_nothing_is_connected(self):
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]
+        self.assertEqual((out["changed"], out["messages"], self.web), ([], [], []))
+
+    def test_quickbooks_reports_and_the_tracker_arrive_by_themselves(self):
+        self.connect()
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]
+        self.assertEqual((sorted(out["changed"]), out["messages"]), (["quickbooks", "tracker"], []))
+        raw = self.read("site/finance.js").decode(); F = js(raw, "window.FINANCE_DATA"); t = self.reports["truth"]
+        self.assertEqual((F["months"], F["basis"]), (t["months"], "Cash"))
+        self.assertEqual(next(l["values"] for l in F["lines"] if l["name"] == "Net Income"), t["net"])
+        self.assertEqual(next(l["values"] for l in F["balanceSheet"]["lines"] if l["name"] == "TOTAL ASSETS"), t["bank"]); self.assertEqual(F["balanceSheet"]["stock"], 1)
+        self.assertEqual((F["arAging"]["total"], F["arAging"]["customersWithBalance"]), (t["ar_total"], 3))
+        self.assertNotIn("Private Customer", raw)                                           # customer names stay in QuickBooks
+        self.assertEqual(self.keys("current/quickbooks/"), ["current/quickbooks/quickbooks_BalanceSheet.json", "current/quickbooks/quickbooks_ProfitAndLoss.json"])
+        self.assertEqual(self.secret("quickbooks")["refreshToken"], "qb-refresh-2")           # the renewed permission replaced the old one
+        Q = js(self.read("site/inquiries.js"), "window.INQUIRIES_DATA"); self.assertEqual(Q["inquiries"], self.tracker_truth["n"])
+        st = json.loads(self.read("status.json"))
+        self.assertEqual((st["sources"]["quickbooks"]["by"], st["sources"]["tracker"]["file"]), ("connection", "tracker in SharePoint"))
+        self.assertIsNotNone(st["dataThrough"]["quickbooks"])
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]                             # the next morning it works again with the renewed one
+        self.assertEqual(out["messages"], [])
+
+    def test_an_upload_does_not_reach_out_to_the_services(self):
+        self.connect(); fixtures.denials(os.path.join(self.files, "d.xlsx")); self.drop(os.path.join(self.files, "d.xlsx"), "denials.xlsx")
+        self.pipe.handler(self.upload_event()); self.assertEqual(self.web, [])
+
+    def test_a_revoked_permission_is_reported_and_nothing_else_breaks(self):
+        self.connect(); self.qb_ok = False; self.graph_ok = set(); before = self.read("site/finance.js")
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]
+        self.assertEqual(out["changed"], []); text = " | ".join(out["messages"])
+        self.assertIn("QuickBooks: QuickBooks did not accept the sign-in (invalid_grant)", text); self.assertIn("Admissions tracker: Microsoft 365 did not hand over the tracker (403)", text)
+        self.assertEqual(self.read("site/finance.js"), before)
+        import connections
+        st = connections.status(); self.assertIn("invalid_grant", st["quickbooks"]["problem"]); self.assertIn("403", st["microsoft"]["problem"])
+        for secret in ("qb-secret", "qb-refresh-1", "ms-refresh-1", "ms-access"): self.assertNotIn(secret, text + json.dumps(st))
+
+    def test_the_tracker_is_found_by_its_place_in_onedrive_when_the_sharing_link_is_refused(self):
+        self.connect(); self.secret("quickbooks", {}); self.graph_ok = {"sites"}
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]
+        self.assertEqual((out["changed"], out["messages"]), (["tracker"], []))
+        tried = [u for _, u, _, _ in self.web if u.startswith("https://graph.microsoft.com/")]
+        self.assertIn("https://graph.microsoft.com/v1.0/sites/helixona-my.sharepoint.com:/personal/marie_helixona_com:/drive/root:/MF%20Patient%20Tracker.xlsx:/content", tried)
 
 
 class PipelineTests(Base):

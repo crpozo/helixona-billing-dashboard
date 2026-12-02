@@ -112,3 +112,53 @@ def tracker(path, n=90, seed=5):
     ws.append([datetime.datetime(2016, 11, 13), None, "Rejected"] + [None] * 28); truth["n"] += 1      # a typing slip in the year
     wb.create_sheet("Key"); wb.create_sheet("DATA"); wb.save(path)
     return truth
+
+
+def _money_cols(months, total=True):
+    import calendar
+    cols = [{"ColTitle": "", "ColType": "Account", "MetaData": [{"Name": "ColKey", "Value": "account"}]}]
+    for m in months:
+        y, mo = map(int, m.split("-")); last = calendar.monthrange(y, mo)[1]
+        cols.append({"ColTitle": f"{calendar.month_abbr[mo]} {y}", "ColType": "Money", "MetaData": [{"Name": "StartDate", "Value": f"{m}-01"}, {"Name": "EndDate", "Value": f"{m}-{last:02d}"}, {"Name": "ColKey", "Value": m}]})
+    if total: cols.append({"ColTitle": "Total", "ColType": "Money", "MetaData": [{"Name": "ColKey", "Value": "total"}]})
+    return cols
+
+
+def _cd(name, values, total=True):
+    return [{"value": name}] + [{"value": f"{v:.2f}"} for v in values] + ([{"value": f"{sum(values):.2f}"}] if total else [])
+
+
+def quickbooks_reports(months=("2026-09", "2026-10", "2026-11")):
+    """Profit and Loss, Balance Sheet and A/R aging as QuickBooks Online returns them. All figures and names are made up."""
+    n = len(months); ins = [200000.0 + 1000 * i for i in range(n)]; cash = [30000.0 + 500 * i for i in range(n)]; pay = [150000.0] * n; rent = [20000.0] * n; ads = [5000.0 + 100 * i for i in range(n)]
+    income = [a + b for a, b in zip(ins, cash)]; exp = [a + b + c for a, b, c in zip(pay, rent, ads)]; net = [a - b for a, b in zip(income, exp)]
+    pl = {"Header": {"ReportName": "ProfitAndLoss", "ReportBasis": "Cash", "StartPeriod": months[0] + "-01", "EndPeriod": months[-1] + "-30", "Currency": "USD"},
+          "Columns": {"Column": _money_cols(months)},
+          "Rows": {"Row": [
+              {"Header": {"ColData": _cd("Income", [0] * n)}, "Rows": {"Row": [
+                  {"ColData": _cd("4010 Insurance Revenue", ins), "type": "Data"}, {"ColData": _cd("4020 Patient Cash Revenue", cash), "type": "Data"}]},
+               "Summary": {"ColData": _cd("Total Income", income)}, "type": "Section", "group": "Income"},
+              {"Summary": {"ColData": _cd("Gross Profit", income)}, "type": "Section", "group": "GrossProfit"},
+              {"Header": {"ColData": _cd("Expenses", [0] * n)}, "Rows": {"Row": [
+                  {"Header": {"ColData": _cd("6000 Payroll and Benefits", [0] * n)}, "Rows": {"Row": [{"ColData": _cd("6010 Salaries", pay), "type": "Data"}]},
+                   "Summary": {"ColData": _cd("Total 6000 Payroll and Benefits", pay)}, "type": "Section"},
+                  {"ColData": _cd("6100 Rent", rent), "type": "Data"}, {"ColData": _cd("6200 Advertising", ads), "type": "Data"}]},
+               "Summary": {"ColData": _cd("Total Expenses", exp)}, "type": "Section", "group": "Expenses"},
+              {"Summary": {"ColData": _cd("Net Income", net)}, "type": "Section", "group": "NetIncome"}]}}
+    bank = [90000.0 + 4000 * i for i in range(n)]; loan = [45000.0 - 1000 * i for i in range(n)]
+    bs = {"Header": {"ReportName": "BalanceSheet", "ReportBasis": "Cash", "EndPeriod": months[-1] + "-30"}, "Columns": {"Column": _money_cols(months, total=False)},
+          "Rows": {"Row": [
+              {"Header": {"ColData": _cd("ASSETS", [0] * n, False)}, "Rows": {"Row": [{"ColData": _cd("1000 Operating Account", bank, False), "type": "Data"}]},
+               "Summary": {"ColData": _cd("TOTAL ASSETS", bank, False)}, "type": "Section", "group": "TotalAssets"},
+              {"Header": {"ColData": _cd("LIABILITIES AND EQUITY", [0] * n, False)}, "Rows": {"Row": [
+                  {"Header": {"ColData": _cd("Liabilities", [0] * n, False)}, "Rows": {"Row": [{"ColData": _cd("2500 Loan Payable", loan, False), "type": "Data"}]},
+                   "Summary": {"ColData": _cd("Total Liabilities", loan, False)}, "type": "Section", "group": "Liabilities"},
+                  {"Header": {"ColData": _cd("Equity", [0] * n, False)}, "Rows": {"Row": [{"ColData": _cd("Retained Earnings", [a - b for a, b in zip(bank, loan)], False), "type": "Data"}]},
+                   "Summary": {"ColData": _cd("Total Equity", [a - b for a, b in zip(bank, loan)], False)}, "type": "Section", "group": "Equity"}]},
+               "Summary": {"ColData": _cd("TOTAL LIABILITIES AND EQUITY", bank, False)}, "type": "Section", "group": "TotalLiabilitiesAndEquity"}]}}
+    buckets = ["Current", "1 - 30", "31 - 60", "61 - 90", "91 and over"]; owed = [[100.0, 0, 0, 0, 0], [0, 250.0, 0, 0, 0], [0, 0, 0, 0, 900.0], [0, 0, 0, 0, 0]]
+    ar = {"Header": {"ReportName": "AgedReceivables", "EndPeriod": months[-1] + "-30"},
+          "Columns": {"Column": [{"ColTitle": "", "ColType": "Customer"}] + [{"ColTitle": b, "ColType": "Money"} for b in buckets] + [{"ColTitle": "Total", "ColType": "Money"}]},
+          "Rows": {"Row": [{"ColData": _cd(f"Private Customer {i}", row), "type": "Data"} for i, row in enumerate(owed)] +
+                          [{"Summary": {"ColData": _cd("TOTAL", [sum(c) for c in zip(*owed)])}, "type": "Section", "group": "GrandTotal"}]}}
+    return {"ProfitAndLoss": pl, "BalanceSheet": bs, "AgedReceivables": ar, "truth": {"months": list(months), "net": net, "income": income, "ar_total": 1250.0, "bank": bank}}

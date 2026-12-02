@@ -1,0 +1,91 @@
+"""What the refresh job fetches by itself from the services the dashboard is connected to (see connections.py).
+
+    QuickBooks Online  ->  three reports as JSON  ->  scripts/build_finance.py  ->  finance.js
+    Microsoft 365      ->  the admissions tracker workbook  ->  scripts/build_tracker.py  ->  inquiries.js
+
+Nothing is fetched for a service nobody has connected. A refused or expired permission is reported in plain words
+on the upload page and the Connections page; it never stops the rest of the refresh.
+"""
+import base64, datetime, json, os, re, urllib.parse
+
+import connections as C
+
+QBO = os.environ.get("QUICKBOOKS_API", "https://quickbooks.api.intuit.com")
+GRAPH = os.environ.get("GRAPH_API", "https://graph.microsoft.com/v1.0")
+
+
+def _note_problem(provider, message):
+    cfg = C.load(provider)
+    if cfg.get("lastError") != message:
+        cfg["lastError"] = message; C.save(provider, cfg)
+
+
+def _clear_problem(provider, cfg):
+    if cfg.get("lastError"):
+        cfg = C.load(provider); cfg.pop("lastError", None); C.save(provider, cfg)
+
+
+def quickbooks(work, today):
+    """Returns {"pl": path, "balance": path, "aging": path} or None when QuickBooks is not connected."""
+    token, cfg = C.access_token("quickbooks")
+    if not token: return None
+    realm = cfg.get("realmId")
+    if not realm: raise C.ConnectError("QuickBooks is connected but no company was chosen; connect it again")
+    start = datetime.date(today.year - 1, 1, 1).isoformat(); end = today.isoformat()
+    wanted = {"pl": ("ProfitAndLoss", {"start_date": start, "end_date": end, "accounting_method": "Cash", "summarize_column_by": "Month"}),
+              "balance": ("BalanceSheet", {"start_date": start, "end_date": end, "accounting_method": "Cash", "summarize_column_by": "Month"}),
+              "aging": ("AgedReceivables", {"report_date": end})}
+    out = {}
+    for key, (name, params) in wanted.items():
+        url = f"{QBO}/v3/company/{urllib.parse.quote(str(realm))}/reports/{name}?" + urllib.parse.urlencode({**params, "minorversion": "75"})
+        status, _, body = C.http("GET", url, {"Authorization": "Bearer " + token}, timeout=60)
+        if status != 200: raise C.ConnectError(f"QuickBooks refused the {name} report ({status})")
+        path = os.path.join(work, "in", f"quickbooks_{name}.json")
+        with open(path, "wb") as f: f.write(body)
+        json.loads(body)                                    # an answer that is not a report stops here
+        out[key] = path
+    _clear_problem("quickbooks", cfg)
+    return out
+
+
+def _share_id(url):
+    return "u!" + base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+
+
+def _download(url, token):
+    """Asks Microsoft for the file. Its answer is a one-time download address, fetched without the key."""
+    status, headers, body = C.http("GET", url, {"Authorization": "Bearer " + token}, timeout=60)
+    if status in (301, 302, 303, 307, 308):
+        where = headers.get("Location") or headers.get("location")
+        status, headers, body = C.http("GET", where, {"Accept": "*/*"}, timeout=120)
+    return status, body
+
+
+def tracker_addresses(file_url):
+    """The ways Microsoft lets one workbook be addressed, most specific first: the sharing link itself, then its place
+    in the owner's OneDrive, then the same file name in the connected person's own OneDrive."""
+    u = urllib.parse.urlsplit(file_url); path = urllib.parse.unquote(u.path)
+    clean = urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, "", ""))
+    out = [f"{GRAPH}/shares/{_share_id(file_url)}/driveItem/content", f"{GRAPH}/shares/{_share_id(clean)}/driveItem/content"]
+    m = re.search(r"/(personal|sites)/([^/]+)/(?:Documents|Shared Documents)/(.+)$", path)
+    if m:
+        kind, site, rest = m.groups(); rest = urllib.parse.quote(rest)
+        out.append(f"{GRAPH}/sites/{u.netloc}:/{kind}/{site}:/drive/root:/{rest}:/content")
+        out.append(f"{GRAPH}/me/drive/root:/{rest}:/content")
+    return out
+
+
+def tracker(work):
+    """Returns the path of the downloaded workbook, or None when Microsoft 365 is not connected or no link is set."""
+    token, cfg = C.access_token("microsoft")
+    if not token or not cfg.get("fileUrl"): return None
+    last = None
+    for url in tracker_addresses(cfg["fileUrl"]):
+        status, body = _download(url, token)
+        if status == 200 and body[:2] == b"PK":            # an .xlsx file is a zip archive
+            path = os.path.join(work, "in", "tracker_from_sharepoint.xlsx")
+            with open(path, "wb") as f: f.write(body)
+            _clear_problem("microsoft", cfg)
+            return path
+        last = status
+    raise C.ConnectError(f"Microsoft 365 did not hand over the tracker ({last}). The connected account must be able to open that link")

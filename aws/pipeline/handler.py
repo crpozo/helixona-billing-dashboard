@@ -34,7 +34,7 @@ LOCK = "locks/pipeline"
 REPORT_KINDS = ("claims", "aging", "visits", "denials")     # the four eCW reports build_data.py understands
 LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "denials": "eCW 36.22 denials",
          "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss",
-         "tracker": "the admissions tracker"}
+         "tracker": "the admissions tracker", "quickbooks": "QuickBooks"}
 
 
 def local_now():
@@ -165,6 +165,7 @@ def refresh(event):
 
     data_js = os.path.join(WORK, "data.js"); checks_js = os.path.join(WORK, "checks.js"); inquiries_js = os.path.join(WORK, "inquiries.js")
     have_inquiries = fetch("site/inquiries.js", inquiries_js)
+    finance_js = os.path.join(WORK, "finance.js"); fetch("site/finance.js", finance_js)
 
     def build(js, var, *args):
         """Runs a build script over js. If the script fails or writes something unreadable, js is put back as it was."""
@@ -250,10 +251,42 @@ def refresh(event):
                 print("NOT READ checks feed", e)
                 messages.append("The data from the checks server could not be read; the checks on the dashboard were not refreshed.")
 
+    if "Records" not in event:        # scheduled run, or "bring the data now": read what the dashboard is connected to
+        stamp = {"received": now.strftime("%Y-%m-%d %H:%M"), "by": "connection"}
+        try:
+            import pulls, connections
+        except ImportError:                 # an older package without the connections: nothing to fetch
+            pulls = None
+        if pulls:
+            try:
+                got = pulls.quickbooks(WORK, now.date())
+                if got:
+                    build(finance_js, "window.FINANCE_DATA", os.path.join(SCRIPTS, "build_finance.py"), "--pl", got["pl"], "--balance", got["balance"], "--aging", got["aging"], "--as-of", today)
+                    S3.upload_file(finance_js, BUCKET, "site/finance.js", ExtraArgs={"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"})
+                    for k in ("pl", "balance"):         # the A/R report lists customers by name and is not kept
+                        S3.upload_file(got[k], BUCKET, f"current/quickbooks/{os.path.basename(got[k])}", ExtraArgs={"ServerSideEncryption": "AES256"})
+                    changed.add("quickbooks"); sources["quickbooks"] = {"file": "Profit and Loss, Balance Sheet, A/R aging", **stamp}
+            except connections.ConnectError as e:
+                pulls._note_problem("quickbooks", str(e)); messages.append(f"QuickBooks: {e}. The Finance tab keeps the previous figures; see the Connections page.")
+            except Exception as e:
+                print("QUICKBOOKS FAILED", repr(e)[:300]); messages.append("QuickBooks: the reports could not be read this time. The Finance tab keeps the previous figures.")
+            try:
+                path = pulls.tracker(WORK)
+                if path:
+                    if classify(path) != "tracker": raise connections.ConnectError("the linked file is not the admissions tracker")
+                    build(inquiries_js, "window.INQUIRIES_DATA", os.path.join(SCRIPTS, "build_tracker.py"), path, "--as-of", today)
+                    S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs={"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"})
+                    S3.upload_file(path, BUCKET, "current/tracker.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
+                    changed.add("tracker"); have_inquiries = True; sources["tracker"] = {"file": "tracker in SharePoint", **stamp}
+            except connections.ConnectError as e:
+                pulls._note_problem("microsoft", str(e)); messages.append(f"Admissions tracker: {e}. The Marketing tab keeps the previous figures; see the Connections page.")
+            except Exception as e:
+                print("TRACKER PULL FAILED", repr(e)[:300]); messages.append("Admissions tracker: it could not be read from SharePoint this time. The Marketing tab keeps the previous figures.")
+
     js = {"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"}
     if "data" in changed: S3.upload_file(data_js, BUCKET, "site/data.js", ExtraArgs=js)
     if "checks" in changed: S3.upload_file(checks_js, BUCKET, "site/checks.js", ExtraArgs=js)
-    if "tracker" in changed: S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs=js)
+    if "tracker" in changed: S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs=js)       # (again, harmlessly, when it came from SharePoint)
 
     if changed & {"claims", "visits"}:      # the patient-level worklist, for signed-in users only
         claims = os.path.join(WORK, "claims.xlsx"); visits = os.path.join(WORK, "visits.xlsx")
@@ -273,6 +306,8 @@ def refresh(event):
                  "denials": (D.get("denials") or {}).get("asOf"), "bank": (D.get("bank") or {}).get("lastDate")}
     if have_inquiries or "tracker" in changed:
         dates["tracker"] = (load_js(inquiries_js, "window.INQUIRIES_DATA") or {}).get("asOf")
+    try: dates["quickbooks"] = (load_js(finance_js, "window.FINANCE_DATA") or {}).get("asOf")
+    except (OSError, ValueError): pass
     if have_checks:
         dates["checks"] = (load_js(checks_js, "window.CHECKS_DATA").get("reconciledAt") or "")[:10]
     status = {"refreshedAt": now.strftime("%Y-%m-%d %H:%M"), "timezone": TZ_NAME, "changed": sorted(changed), "dataThrough": dates,
