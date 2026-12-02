@@ -204,7 +204,7 @@ class SigningIn(Base):
         status, out, _ = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "NEW_PASSWORD_REQUIRED", "newPassword": "A-brand-new-Pass-77"})
         self.assertEqual(out["challenge"], "MFA_SETUP")
         self.assertEqual(out["secret"], "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
-        self.assertEqual(out["otpauthUrl"], "otpauth://totp/Helixona:new%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Helixona&algorithm=SHA1&digits=6&period=30")
+        self.assertEqual(out["otpauthUrl"], "otpauth://totp/Helixona%20Assistant:new%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Helixona%20Assistant&algorithm=SHA1&digits=6&period=30")
         status, bad, _ = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "MFA_SETUP", "code": "111111"})
         self.assertEqual(bad["error"]["code"], "invalid_code")
         status, done, cookie = self.post("/api/auth/password/challenge", {"email": "new@example.com", "session": out["session"], "challenge": "MFA_SETUP", "code": fake_directory.CODE})

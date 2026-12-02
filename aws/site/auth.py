@@ -30,7 +30,9 @@ TABLE = os.environ.get("SESSION_TABLE", "")
 IDLE = int(os.environ.get("SESSION_IDLE_SECONDS", "900"))              # no activity for this long ends the session
 ABSOLUTE = int(os.environ.get("SESSION_ABSOLUTE_SECONDS", "28800"))    # a session never lasts longer than this
 RECHECK = int(os.environ.get("SESSION_RECHECK_SECONDS", "600"))        # how often an open session is checked against the directory
-ISSUER = os.environ.get("TOTP_ISSUER", "Helixona")                     # name shown in the authenticator app
+# Name shown in the authenticator app. The same as the Assistant's, because it is the same account and the same
+# authenticator entry: someone who sets it up here for the first time gets an entry that looks exactly like everyone else's.
+ISSUER = os.environ.get("TOTP_ISSUER", "Helixona Assistant")
 INSECURE = os.environ.get("INSECURE_COOKIES") == "1"                   # local demo over http only
 COOKIE = "hx_dash" if INSECURE else "__Host-hx_dash"
 ATTEMPTS, WINDOW = 30, 300                                             # sign-in requests per address per five minutes (a whole office can share one address)
