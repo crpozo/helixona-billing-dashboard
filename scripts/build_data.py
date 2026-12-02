@@ -139,14 +139,22 @@ def build_visits(path, as_of=None):
         return dict(d)
     by_status = agg(lambda r: status_label(r[c["st"]]))
     bts = collections.defaultdict(collections.Counter)
+    ATTENDED = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
+    pset = collections.defaultdict(lambda: [set(), set(), set()])   # per visit type: patients scheduled, attended, with a cancelled / missed visit
     for r in recs:
-        if kind(r[c["st"]]) == "kept": bts[visit_label(r[c["vt"]])][status_label(r[c["st"]])] += int(r[c["n"]])
+        vt_, st_, k_ = visit_label(r[c["vt"]]), status_label(r[c["st"]]), kind(r[c["st"]])
+        if k_ == "kept": bts[vt_][st_] += int(r[c["n"]])
+        ps = pset[vt_]; ps[0].add(r[c["pat"]])
+        if k_ == "kept" and st_ in ATTENDED: ps[1].add(r[c["pat"]])
+        if k_ != "kept": ps[2].add(r[c["pat"]])
     return {"source": "13.07 - Visit Counts", "asOf": as_of or datetime.date.today().isoformat(), "measures": M,
             "total": agg(lambda r: "all")["all"], "patients": len({r[c["pat"]] for r in recs}),
             "byStatus": by_status, "statusKind": {status_label(r[c["st"]]): kind(r[c["st"]]) for r in recs},
             "byType": agg(lambda r: visit_label(r[c["vt"]])),
             # appointments that were kept, by visit type and status: shows visits attended but never locked (no claim yet)
-            "byTypeStatus": {k: dict(v) for k, v in bts.items()}}
+            "byTypeStatus": {k: dict(v) for k, v in bts.items()},
+            # distinct patients per visit type: [on the schedule, attended at least once, never attended and at least one cancelled/no-show]
+            "byTypePatients": {k: [len(v[0]), len(v[1]), len((v[0] - v[1]) & v[2])] for k, v in pset.items()}}
 
 
 def build_denials(path, as_of=None):
@@ -298,7 +306,7 @@ def main():
     by_claim = collections.defaultdict(list)
     for r in claims: by_claim[r[COLS["claimno"]]].append(r)
     primary = {id(max(rs, key=lambda x: x[COLS["billed"]] or 0)) for rs in by_claim.values()}
-    cells = collections.defaultdict(lambda: [0.0] * 10)
+    cells = collections.defaultdict(lambda: [0.0] * 13)
     pts_overall, pts_payer, pts_month, pts_week = set(), collections.defaultdict(set), collections.defaultdict(set), collections.defaultdict(set)
     for r in claims:
         sd = r[COLS["service"]].date()
@@ -331,6 +339,15 @@ def main():
             c[8] += net * ar / sum((x[COLS["ar"]] or 0) for x in rs_ if (x[COLS["ar"]] or 0) > 0)
         elif net < 0 and id(r) in primary:
             c[9] += net
+        # Open-balance funnel: has the insurer answered this claim at all? "No response" = no insurer payment,
+        # no contractual adjustment and no write-off posted on any row of the claim.
+        if net > 0:
+            noresp = not any((x[COLS["payer_pay"]] or 0) or (x[COLS["contractual"]] or 0) or (x[COLS["writeoff"]] or 0) for x in rs_)
+            if noresp and ar > 0:
+                c[10] += net * ar / sum((x[COLS["ar"]] or 0) for x in rs_ if (x[COLS["ar"]] or 0) > 0)
+            if id(r) in primary:
+                c[11] += 1
+                c[12] += 1 if noresp else 0
         pid = r[COLS["acct"]]
         pts_overall.add(pid)
         pts_payer[key[1]].add(pid)
@@ -348,7 +365,8 @@ def main():
         "dims": {k: list(v.keys()) for k, v in dims.items()},
         "agingBuckets": [lbl for _, lbl in AGING],
         "measures": ["claims", "billed", "payments", "payerPayments", "patientPayments",
-                     "contractual", "writeoff", "arChange", "balanceDue", "credits"],
+                     "contractual", "writeoff", "arChange", "balanceDue", "credits",
+                     "balanceNoResp", "openClaims", "openNoResp"],
         "patientsByPayer": {str(k): len(v) for k, v in pts_payer.items()},
         "patientsByMonth": {k: len(v) for k, v in pts_month.items()},
         "patientsByWeek": {k: len(v) for k, v in pts_week.items()},

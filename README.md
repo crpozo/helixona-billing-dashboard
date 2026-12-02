@@ -1,4 +1,4 @@
-# Helixona Billing Dashboard
+# Helixona Company Overview
 
 Static, single-page overview of claim-level finances, built from the eClinicalWorks
 report **361.05 – Financial Analysis at Claim Level – Detail**. Designed to be served
@@ -65,4 +65,33 @@ be committed (`*.xlsx` is ignored):
 ```bash
 python3 scripts/build_worklist.py "361.05 - Financial Analysis at Claim Level - Detail.xlsx" --out worklist.xlsx
 ```
+
+## Tabs
+
+The page is one file (`index.html`) organised in tabs; every card can be collapsed.
+
+| Tab | What it holds | Source |
+|---|---|---|
+| Billing | Key figures, where the open balance stands (funnel by payer response and by eCW status code), unlocked and unbilled claims, billed vs. collected, payers, every service with its no-charge count, aging, denials | eCW 361.05, 31.01, 36.22 |
+| Appointments | Scheduled, attended, billed and waiting to be billed by visit type, with a filter by kind (IV infusions, EBOO, new patient exams...); new patient exams by coverage; volume by month | eCW 13.07 and 361.05 |
+| Finance | Income, money out and net by month, quarter or year with change vs. previous period and vs. last year; year to date; bank deposits and reconciliation; QuickBooks profit and loss | bank statements, `checks.js`, `finance.js` (QuickBooks, not loaded yet) |
+| Marketing / Inquiries | Structure only: no data source is connected | to confirm |
+| New patients & 9-month program | Progress of patients through the Assessment & Plan steps; program approval and sign-up are not in eCW | eCW 13.07 and 361.05 |
+
+### QuickBooks profit and loss (`finance.js`)
+
+The Finance tab renders `window.FINANCE_DATA` when it is defined. Once the first QuickBooks export is converted, save it as `finance.js` and add `<script src="finance.js"></script>` next to `checks.js` in `index.html`:
+
+```js
+window.FINANCE_DATA = { source: "QuickBooks Profit and Loss", basis: "Cash", asOf: "2026-12-01",
+  months: ["2026-01", "2026-02"],            // one entry per month, oldest first
+  lines: [ { name: "Income", head: 1 },      // section title, no values
+           { name: "4010 Insurance Revenue", depth: 1, values: [0, 0] },
+           { name: "Total Income", total: 1, values: [0, 0] },
+           { name: "6000 Payroll and Benefits", depth: 1, cost: 1, values: [0, 0] },   // cost: an increase is shown as bad
+           { name: "Net Income", total: 1, diff: 1, values: [0, 0] } ] };              // diff: change shown in dollars
+```
+
+Source report: QuickBooks > Reports > Profit and Loss, Accounting method **Cash**, Display columns by **Months**.
+Until it is loaded the tab shows the same questions from the bank statements, where money out is one total per month.
 

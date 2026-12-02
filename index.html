@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Helixona Billing</title>
+<title>Helixona Company Overview</title>
 <meta name="description" content="Claim-level financial overview for Helixona, built from the eCW 361.05 Financial Analysis export.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -278,6 +278,49 @@ button.ghost.gold:hover{background:#dcc48f}
 .vis-hidden{position:absolute;left:-9999px}
 .hdr-right{display:flex;align-items:center;gap:14px}
 @media (max-width:700px){.meta{display:none}.brand h1{font-size:22px}}
+/* ---- tabs ---- */
+.tabs{display:flex;gap:2px;overflow-x:auto;margin:0 -6px;padding:0 6px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:12.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:500;color:rgba(246,245,243,.6);background:none;border:0;border-bottom:3px solid transparent;padding:14px 16px 12px;cursor:pointer;white-space:nowrap}
+.tabs button:hover{color:#fff}
+.tabs button.on{color:#fff;border-bottom-color:var(--gold)}
+.tabs button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.tab-off{display:none!important}
+/* ---- collapsible cards ---- */
+.card.collapsible>.card-head h2{cursor:pointer}
+.card.collapsible{position:relative}
+.col-btn{position:absolute;top:22px;right:22px;width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--ink-2);cursor:pointer;display:grid;place-items:center}
+.col-btn:hover{border-color:var(--gold)}
+.col-btn::before{content:'';width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+.card.collapsed .col-btn::before{transform:translateX(-2px) rotate(-45deg)}
+.card.collapsible>.card-head{padding-right:46px}
+.card.collapsed>:not(.card-head){display:none!important}
+.card.collapsed>.card-head{margin-bottom:0}
+.card.collapsed>.card-head .hint,.card.collapsed>.card-head .legend{display:none}
+.card.collapsed{padding-top:20px;padding-bottom:20px}
+.col-tools{display:flex;gap:18px;justify-content:flex-end;margin:-14px 0 14px}
+.filters.tab-off + .col-tools{margin-top:22px}
+.col-tools .toggle{margin-top:0}
+.segx{display:inline-flex;border:1px solid var(--axis);border-radius:999px;overflow:hidden}
+.segx button{font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:5px 12px;border:0;background:transparent;color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.segx button.on{background:var(--black);color:#fff}
+.ctl-row{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center}
+.ctl-row select{font:inherit;font-size:14px;padding:8px 30px 8px 12px;border-radius:10px;border:1px solid var(--axis);background:var(--surface);color:var(--ink)}
+/* ---- open balance funnel ---- */
+.fn-bar{display:flex;height:30px;border-radius:8px;overflow:hidden;margin:16px 0 4px;background:var(--surface-2)}
+.fn-bar i{display:block;height:100%;min-width:2px}
+.fn-key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px;vertical-align:baseline}
+/* ---- period tables (finance) ---- */
+.pl table{border-collapse:separate;border-spacing:0}
+.pl .table-wrap{margin:0;padding:0}
+.pl th:first-child,.pl td:first-child{position:sticky;left:0;background:var(--surface);z-index:1;min-width:230px;white-space:normal;box-shadow:1px 0 0 var(--grid)}
+.pl tr.pl-head td{font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:11.5px;color:var(--muted);padding-top:16px}
+.pl tr.pl-total td{font-weight:600;border-top:1px solid var(--axis)}
+.pl td.pl-d1{padding-left:22px}.pl td.pl-d2{padding-left:38px}
+.pl .up{color:var(--ok)}.pl .down{color:var(--bad)}
+.pill.todo{background:transparent;border:1px dashed var(--axis);color:var(--muted)}
+.todo-note{border:1px dashed var(--axis);border-radius:10px;padding:14px 18px;color:var(--ink-2);font-size:13.5px;line-height:1.55;margin-top:14px}
+@media (max-width:760px){.tabs button{padding:12px 12px 10px;font-size:11.5px}.col-tools{margin:0 0 10px}.pl th:first-child,.pl td:first-child{min-width:150px}}
 </style>
 </head>
 <body>
@@ -288,8 +331,8 @@ button.ghost.gold:hover{background:#dcc48f}
         <img src="logo-on-dark.png" alt="Helixona">
         <div class="divider"></div>
         <div>
-          <div class="eyebrow">Finance</div>
-          <h1 class="display">Billing overview</h1>
+          <div class="eyebrow">Helixona</div>
+          <h1 class="display">Company overview</h1>
         </div>
       </div>
       <div class="hdr-right">
@@ -298,10 +341,11 @@ button.ghost.gold:hover{background:#dcc48f}
         <button class="ghost" id="themeBtn" type="button" aria-label="Toggle dark mode">Dark mode</button>
       </div>
     </header>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sections of the dashboard"></nav>
   </div>
 </div>
 <div class="wrap">
-  <section class="filters" aria-label="Filters">
+  <section class="filters" aria-label="Filters" data-tab="billing appointments finance journey">
     <label>Period <div class="ms period" id="fPeriod"></div></label>
     <label>Payer <div class="ms" id="fPayer"></div></label>
     <label>Provider <div class="ms" id="fProvider"></div></label>
@@ -316,10 +360,118 @@ button.ghost.gold:hover{background:#dcc48f}
       The two never match for a short period: last week’s deposits pay for visits from weeks or months ago. The <a href="#reconSection">Bank vs. eCW</a> table is where they are reconciled.</div>
   </section>
 
-  <p class="hint" style="margin:0 0 10px">Click any figure to see how it is built and why it differs from the others.</p>
-  <section class="grid kpis" id="kpis" aria-label="Key figures"></section>
+    <div class="col-tools"><button class="toggle" id="expAll" type="button">Expand all sections</button><button class="toggle" id="colAll" type="button">Collapse all sections</button></div>
 
-  <section class="card section" id="owSection" hidden>
+  <!-- ===== Appointments tab ===== -->
+  <section class="card section" id="apptSection" data-basis="none" data-tab="appointments" hidden>
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">Schedule vs. billing</div><h2>Appointments: scheduled, attended and billed</h2><p class="hint" id="apptHint"></p></div>
+      <div class="legend ctl-row"><label style="display:flex;gap:8px;align-items:center;font-size:13px">Show <select id="apptKind" aria-label="Kind of appointment"></select></label></div>
+    </div>
+    <div class="grid kpis" id="kpisAppt" style="margin:18px 0 0"></div>
+    <h3 style="margin:24px 0 4px;font-size:16px;font-weight:600">By type of appointment</h3>
+    <p class="hint" style="margin:2px 0 10px">Every visit type in the selected group. “Attended, no claim yet” is attended appointments minus billed claims: the visits still waiting to be billed.</p>
+    <div id="apptTable"></div>
+    <div class="note" id="apptNote"></div>
+  </section>
+  <section class="card section" id="npSection" data-tab="appointments">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">New patients</div><h2>New patient exams, by type of coverage</h2><p class="hint" id="npHint"></p></div>
+    </div>
+    <div id="npTable" style="margin-top:12px"></div>
+    <div class="todo-note"><strong>To confirm:</strong> the eCW export does not say whether a commercial plan is in-network or out-of-network. Once billing gives the list of in-network plans, the commercial column splits in two.</div>
+  </section>
+
+  <!-- ===== Finance tab ===== -->
+  <section class="grid kpis section" id="kpisFin" data-tab="finance" aria-label="Finance key figures" style="margin-top:0"></section>
+  <section class="card section" id="finSection" data-basis="none" data-tab="finance">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">Cash in and out</div><h2>Income, money out and net, period by period</h2><p class="hint" id="finHint"></p></div>
+      <div class="legend ctl-row">
+        <span class="segx" id="finGran" role="group" aria-label="Period"><button type="button" data-v="month" class="on">Month</button><button type="button" data-v="quarter">Quarter</button><button type="button" data-v="year">Year</button></span>
+        <span class="segx" id="finMode" role="group" aria-label="Show"><button type="button" data-v="amount" class="on">Amounts</button><button type="button" data-v="prev">vs. previous</button><button type="button" data-v="yoy">vs. last year</button></span>
+      </div>
+    </div>
+    <div class="pl" id="finTable" style="margin-top:12px"></div>
+    <h3 style="margin:24px 0 4px;font-size:16px;font-weight:600">Year to date against last year</h3>
+    <p class="hint" id="ytdHint" style="margin:2px 0 10px"></p>
+    <div id="ytdTable"></div>
+    <div class="note" id="finNote"></div>
+  </section>
+  <section class="card section" id="qbSection" data-basis="none" data-tab="finance">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">QuickBooks</div><h2>Profit and loss: income, expenses by category, net result</h2><p class="hint" id="qbHint">From the QuickBooks “Profit and Loss” report, cash basis, with one column per month.</p></div>
+      <div class="legend"><span class="pill todo" id="qbPill">Not connected yet</span></div>
+    </div>
+    <div class="pl" id="qbTable" style="margin-top:12px"></div>
+    <div class="todo-note" id="qbEmpty"><strong>Waiting for QuickBooks.</strong> Total income by source, monthly expenses by category and net profit or loss come from the QuickBooks Profit and Loss report (Accounting method: Cash · Display columns by: Months). Until it is loaded, the table above shows the same three questions from the bank statements, where “money out” is one total with no categories.</div>
+  </section>
+
+  <!-- ===== New patient journey tab ===== -->
+  <section class="card section" id="journeySection" data-basis="none" data-tab="journey">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">Assessment &amp; Plan period</div><h2>New patients: progress through the A&amp;P schedule</h2><p class="hint" id="journeyHint"></p></div>
+    </div>
+    <div class="grid kpis" id="kpisJourney" style="margin:18px 0 0"></div>
+    <h3 style="margin:24px 0 4px;font-size:16px;font-weight:600">Progress within the A&amp;P schedule</h3>
+    <p class="hint" style="margin:2px 0 10px">Patients, not visits. “Completed” means the patient attended that step at least once; “Missed” means it was cancelled or a no-show and never attended.</p>
+    <div id="journeyTable"></div>
+    <div class="todo-note"><strong>To confirm:</strong> “Approved for the 9-month program” and “Signed up” are not recorded in eCW, so the acceptance rate cannot be calculated yet. Tell us where that decision is recorded today (membership agreements, RepeatMD, a spreadsheet) and these two rows fill in. The step called FPE in eCW is shown under its proposed name, Baseline &amp; Care Plan Review.</div>
+  </section>
+  <section class="card section" id="journeyMonthSection" data-tab="journey">
+    <div class="card-head">
+      <div><h2>A&amp;P visits by month</h2><p class="hint">Visits with a claim in eCW, by month of service. Follows the filters above. Recent months are incomplete until the notes are locked.</p></div>
+    </div>
+    <div id="journeyMonths" style="margin-top:12px"></div>
+  </section>
+
+  <!-- ===== Marketing / inquiries tab ===== -->
+  <section class="card section" data-basis="none" data-tab="marketing">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">Marketing</div><h2>Inquiries</h2><p class="hint">How many people asked about becoming a patient and where each one stands, month by month.</p></div>
+      <div class="legend"><span class="pill todo">Not connected yet</span></div>
+    </div>
+    <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Stage</th><th>What it counts</th><th class="n">This month</th><th class="n">Last month</th></tr></thead><tbody>
+      <tr><td>Leads received</td><td>Every new inquiry</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Waiting for response</td><td>Inquiry received, nobody has answered yet</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Pending information</td><td>Waiting on the patient for forms or records</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Interview scheduled</td><td>Advisor call on the calendar</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Waiting for admission review</td><td>Interview done, decision pending</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Accepted</td><td>Approved to start the Assessment &amp; Plan period</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Waitlisted</td><td>Approved, no opening yet</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Denied</td><td>Not a fit, with the reason</td><td class="n">–</td><td class="n">–</td></tr>
+    </tbody></table></div>
+    <div class="todo-note"><strong>No data source is connected for this tab.</strong> None of the reports loaded today (eCW, bank, SharePoint checks) carries inquiries. Tell us where inquiries are tracked now, for example the website form, a spreadsheet or the advisor’s list, and this table fills in by month with the filter by status.</div>
+  </section>
+  <section class="grid two section" data-tab="marketing">
+    <div class="card">
+      <div class="card-head"><div><h2>Referral source</h2><p class="hint">Where new inquiries heard about Helixona, with the month-over-month trend.</p></div><div class="legend"><span class="pill todo">Not connected yet</span></div></div>
+      <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Source</th><th class="n">This month</th><th class="n">Trend</th></tr></thead><tbody>
+        <tr><td>Google</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Patient referral</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Physician referral</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Yelp</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Word of mouth</td><td class="n">–</td><td class="n">–</td></tr>
+      </tbody></table></div>
+      <div class="todo-note">Needs the “How did you hear about us?” answer on each inquiry.</div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><h2>Advertising return</h2><p class="hint">What each channel costs against the patients it brings.</p></div><div class="legend"><span class="pill todo">Not connected yet</span></div></div>
+      <div class="todo-note" style="margin-top:12px">Needs two things: monthly advertising spend by channel, which QuickBooks can provide, and Google Analytics access for website visits and form completions.</div>
+    </div>
+  </section>
+
+  <p class="hint" style="margin:0 0 10px" data-tab="billing">Click any figure to see how it is built and why it differs from the others.</p>
+  <section class="grid kpis" id="kpis" aria-label="Key figures" data-tab="billing"></section>
+
+  <section class="card section" id="funnelSection" data-tab="billing">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">What to do next</div><h2>Where the open balance stands</h2><p class="hint" id="funnelHint"></p></div>
+    </div>
+    <div id="funnel"></div>
+    <h3 style="margin:26px 0 4px;font-size:16px;font-weight:600">The same balance by eCW claim status</h3>
+    <p class="hint" style="margin:2px 0 10px">Every status code with an open balance, exactly as eCW exports it. The last column says what the payments on those claims show. What each code means in your workflow, for example denied and in appeal or records requested, has to come from billing.</p>
+    <div id="funnelStatus"></div>
+    <div class="note" id="funnelNote"></div>
+  </section>
+
+  <section class="card section" id="owSection" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Work waiting</div><h2>Unlocked claims and unbilled claims</h2><p class="hint" id="owHint"></p></div>
     </div>
@@ -334,7 +486,7 @@ button.ghost.gold:hover{background:#dcc48f}
     <p style="margin:10px 0 0"><button class="btn-sm" id="owUnbilledAll" type="button">Every unbilled line</button> <button class="btn-sm" id="owCashAll" type="button">Cash-pay visits with no charge</button></p>
   </section>
 
-  <section class="card section" id="bankSection" hidden>
+  <section class="card section" id="bankSection" data-tab="finance" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Cash received</div><h2>Deposits in the bank account</h2><p class="hint" id="bankHint"></p></div>
       <div class="legend"><span class="pill basis-pill cash" id="bankScope">Basis: deposit date, exact days · follows the Period filter only</span></div>
@@ -371,7 +523,7 @@ button.ghost.gold:hover{background:#dcc48f}
   </section>
 
 
-  <section class="grid two section">
+  <section class="grid two section" data-tab="billing">
     <div class="card">
       <div class="card-head">
         <div><h2 id="monthlyTitle">Billed vs. collected by month</h2><p class="hint">By date of service: each column is the month (or week) the service happened, and “Collected” is everything paid so far on those claims. Recent months look low partly because their claims have not been adjudicated yet. This chart does not show what came in last week; for that use <a href="#insByPayer" style="color:var(--gold-2)">What insurance money came in</a> below.</p></div>
@@ -389,7 +541,7 @@ button.ghost.gold:hover{background:#dcc48f}
     </div>
   </section>
 
-  <section class="grid two section">
+  <section class="grid two section" data-tab="billing">
     <div class="card">
       <div class="card-head">
         <div><h2>Open balance by age</h2><p class="hint">Balance still due on claims, grouped by days since the date of service (as of the report date).</p></div>
@@ -404,14 +556,14 @@ button.ghost.gold:hover{background:#dcc48f}
   </section>
 
 
-  <section class="card section">
+  <section class="card section" data-tab="billing">
     <div class="card-head">
       <div><h2>Visit notes by status</h2><p class="hint">Where each visit sits in eCW: a note is billable once it is locked (IV Locked / Check Out). Rows are the eCW resource the visit was booked under. Click a row to see the weeks and services behind it.</p></div>
     </div>
     <div id="notes"></div>
   </section>
 
-  <section class="card section" id="modSection">
+  <section class="card section" id="modSection" data-tab="appointments">
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Volume</div><h2>Treatments by modality</h2><p class="hint" id="modHint"></p></div>
       <div class="legend"><button class="btn-sm" id="modToggle" type="button">Every visit type</button></div>
@@ -419,7 +571,7 @@ button.ghost.gold:hover{background:#dcc48f}
     <div id="modTable" style="margin-top:12px"></div>
   </section>
 
-  <section class="card section" id="agingSection" hidden>
+  <section class="card section" id="agingSection" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Accounts receivable</div><h2>Outstanding balances by age (eCW aging report)</h2><p class="hint" id="agingHint"></p></div>
       <div class="legend"><span class="pill" id="agingScope">Whole practice · not affected by the filters above</span></div>
@@ -447,7 +599,7 @@ button.ghost.gold:hover{background:#dcc48f}
     <div class="note" id="agingNote"></div>
   </section>
 
-  <section class="card section" id="visitsSection" hidden>
+  <section class="card section" id="visitsSection" data-tab="appointments" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Schedule</div><h2>Visits and note locking (eCW visit counts)</h2><p class="hint" id="visitsHint"></p></div>
       <div class="legend"><span class="pill">Whole practice · not affected by the filters above</span></div>
@@ -469,7 +621,7 @@ button.ghost.gold:hover{background:#dcc48f}
     <div class="note" id="visitsNote"></div>
   </section>
 
-  <section class="card section" id="denialsSection" hidden>
+  <section class="card section" id="denialsSection" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Denials</div><h2>Claim denials by payer (eCW denial report)</h2><p class="hint" id="denialsHint"></p></div>
       <div class="legend"><span class="pill">Whole practice · not affected by the filters above</span></div>
@@ -490,14 +642,14 @@ button.ghost.gold:hover{background:#dcc48f}
     </div>
     <div class="note" id="denialsNote"></div>
   </section>
-  <section class="card section">
+  <section class="card section" data-tab="billing">
     <div class="card-head">
       <div><h2>By payer</h2><p class="hint">Sorted by billed amount. Click a payer to see why it is or is not paying. Hover a column title for its definition.</p></div>
     </div>
     <div id="payers"></div>
   </section>
 
-  <section class="card section">
+  <section class="card section" data-tab="billing">
     <div class="card-head">
       <div><h2>Payments posted by payer</h2><p class="hint">Money received, by payer and by month of service. Insurance and patient payments on the same claims are shown separately in the last two columns.</p></div>
       <div class="legend"><label style="display:flex;gap:8px;align-items:center;font-size:13px">Rows <select id="payRows" style="font:inherit;font-size:13px;padding:5px 28px 5px 8px;border-radius:8px;border:1px solid var(--axis);background:var(--surface);color:var(--ink)"><option value="payer">Payers</option><option value="visit">Services</option><option value="provider">Providers</option></select></label></div>
@@ -505,7 +657,7 @@ button.ghost.gold:hover{background:#dcc48f}
     <div id="payments"></div>
   </section>
 
-  <section class="grid halves section">
+  <section class="grid halves section" data-tab="billing">
     <div class="card">
       <h2>By service / visit type</h2>
       <p class="hint">Top services by billed amount; the rest are folded into “Other”.</p>
@@ -518,14 +670,14 @@ button.ghost.gold:hover{background:#dcc48f}
     </div>
   </section>
 
-  <section class="card section">
+  <section class="card section" data-tab="billing">
     <div class="card-head">
       <div><h2>Claims by eCW status code</h2><p class="hint">Status codes exactly as exported. Meaning of each code to be confirmed with the billing team.</p></div>
     </div>
     <div id="statuses"></div>
   </section>
 
-  <section class="card section">
+  <section class="card section" data-tab="billing">
     <h2>How to read these numbers</h2>
     <p class="hint">Short definitions of every figure on this page.</p>
     <div class="gloss">
@@ -708,7 +860,7 @@ button.ghost.gold:hover{background:#dcc48f}
   el('payRows').addEventListener('change',render);
   el('modToggle').onclick=()=>{ modMode=modMode==='families'?'types':'families'; el('modToggle').textContent=modMode==='families'?'Every visit type':'Group by modality'; render(); };
   // Label every card with the basis it uses, so nobody has to guess which calendar a figure follows.
-  document.querySelectorAll('section.card').forEach(sec=>{ const head=sec.querySelector(':scope > .card-head'); if(!head) return; const isCash=sec.id==='bankSection'; const isStatic=['agingSection','visitsSection','denialsSection'].includes(sec.id); if(isStatic) return;
+  document.querySelectorAll('section.card').forEach(sec=>{ const head=sec.querySelector(':scope > .card-head'); if(!head) return; const isCash=sec.id==='bankSection'; const isStatic=['agingSection','visitsSection','denialsSection'].includes(sec.id)||sec.dataset.basis==='none'; if(isStatic) return;
     let leg=head.querySelector(':scope > .legend'); if(!leg){ leg=h('div',{class:'legend'}); head.append(leg); }
     if(isCash) return; leg.prepend(h('span',{class:'pill basis-pill svc',text:'By date of service',title:'Claims whose service date is in the selected period; collected = paid so far on those claims.'})); });
   document.getElementById('kpis').insertAdjacentHTML('afterend','');
@@ -857,7 +1009,7 @@ button.ghost.gold:hover{background:#dcc48f}
       {l:'Balance still due', v:fmt.usd(T.balanceDue), d:`Insurance ${fmt.usd(split.ins)} · Patient ${fmt.usd(split.pat)}`},
       {l:'Patients', v:patients==null?'—':fmt.int(patients), d:patients==null?'shown for all dates (whole practice or one payer)':'distinct patient accounts'},
     ];
-    LAST={rows,T,bank,split}; el('kpis').innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile clickable'+(k.hero?' hero':''),role:'button',tabindex:'0',title:'Click to see how this figure is built'}); t.addEventListener('click',()=>k.go?k.go():openMetric(k.l)); t.addEventListener('keydown',e=>{ if(e.key==='Enter') (k.go?k.go():openMetric(k.l)); }); const l=h('div',{class:'l'}); if(k.c) l.append(h('i',{class:'swatch',style:'background:'+k.c})); l.append(document.createTextNode(k.l)); helpTip(l, k.l); t.append(l,h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); el('kpis').append(t); });
+    LAST={rows,T,bank,split}; const cashTile=kp.find(k=>k.l==='Cash received')||null; kpiTiles(el('kpis'), kp.filter(k=>k!==cashTile));
 
     // Monthly / weekly
     const gm = group(rows,'month'); const ms = months.filter(m=>gm.has(m));
@@ -968,11 +1120,9 @@ button.ghost.gold:hover{background:#dcc48f}
 
     // Visits
     const gv = group(rows,'visit');
-    const vrow=[...gv.entries()].map(([i,rs])=>({name:D.dims.visit[i],t:totals(rs)})).sort((a,b)=>b.t.billed-a.t.billed);
-    const vtop=vrow.slice(0,12), vrest=vrow.slice(12); const vrows=[...vtop];
-    if(vrest.length) vrows.push({name:`Other (${vrest.length} services)`,t:totals(vrest.flatMap(r=>gv.get(D.dims.visit.indexOf(r.name)))),_class:'other'});
-    vrows.push({name:'Total',t:T,_class:'total'});
-    table(el('visits'), [{label:'Service',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Rate',num:1,render:r=>ratePill(r.t.rate)}], vrows, {onRow:r=>openDetail('visit',r.name)});
+    const ncs=ncByService(rows); const vrow=[...gv.entries()].map(([i,rs])=>({name:D.dims.visit[i],t:totals(rs),nc:ncs[D.dims.visit[i]]||0})).sort((a,b)=>b.t.billed-a.t.billed||b.t.claims-a.t.claims);
+    const vrows=[...vrow]; vrows.push({name:'Total',t:T,nc:vrow.reduce((a,r)=>a+r.nc,0),_class:'total'});
+    table(el('visits'), [{label:'Service',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'No charge yet',num:1,render:r=>r.nc?h('span',{class:'pill warn',text:fmt.int(r.nc)}):'–'},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Rate',num:1,render:r=>ratePill(r.t.rate)}], vrows, {onRow:r=>openDetail('visit',r.name)});
 
     // Providers
     const gpr = group(rows,'provider');
@@ -984,6 +1134,7 @@ button.ghost.gold:hover{background:#dcc48f}
     const srows=[...gs.entries()].map(([i,rs])=>({name:D.dims.status[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
     renderModalities(rows);
     renderBank();
+    renderFunnel(rows); renderAppointments(rows); renderFinance(cashTile); renderJourney(rows);
     table(el('statuses'), [{label:'Status code',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Contractual',num:1,render:r=>fmt.usd(r.t.contractual)},{label:'Write-offs',num:1,render:r=>fmt.usd(r.t.writeoff)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Net A/R change',num:1,render:r=>fmt.usd(r.t.arChange)}], srows);
   }
 
@@ -1058,19 +1209,21 @@ button.ghost.gold:hover{background:#dcc48f}
     const byWeek=gran==='week'; const key=byWeek?'week':'month'; const lab=byWeek?fmt.weekLong:fmt.monthLong;
     const skip=new Set(['Cancelled','No-Show'].map(s=>D.dims.vstatus.indexOf(s)));
     const r=activeRange(); const m0=r?iso(r[0]).slice(0,7):'', m1=r?iso(r[1]).slice(0,7):'9999';
-    const live=rows.filter(c=>!skip.has(c[K.vstatus])&&(byWeek||!r||(c[K.month]>=m0&&c[K.month]<=m1)));
-    const colOf=modMode==='families'?(c=>MOD_IDX[c[K.visit]]):(c=>D.dims.visit[c[K.visit]]);
+    const mode=apptKind==='all'?modMode:'types';
+    const live=rows.filter(c=>!skip.has(c[K.vstatus])&&(byWeek||!r||(c[K.month]>=m0&&c[K.month]<=m1))&&(apptKind==='all'||kindOf(D.dims.visit[c[K.visit]])===apptKind));
+    const colOf=mode==='families'?(c=>MOD_IDX[c[K.visit]]):(c=>D.dims.visit[c[K.visit]]);
     const tot={}; live.forEach(c=>{ const k=colOf(c); tot[k]=(tot[k]||0)+c[M.claims]; });
     const famOrder=[...MODALITY.map(m=>m[0]),'Other'];
-    const colsK=Object.keys(tot).filter(k=>tot[k]>0).sort((a,b)=>modMode==='families'?famOrder.indexOf(a)-famOrder.indexOf(b):tot[b]-tot[a]);
+    const colsK=Object.keys(tot).filter(k=>tot[k]>0).sort((a,b)=>mode==='families'?famOrder.indexOf(a)-famOrder.indexOf(b):tot[b]-tot[a]);
     const g=group(live,key); const xs=[...g.keys()].sort().reverse();
-    const trows=xs.map(x=>{ const o={name:lab(x),_x:x,total:0}; g.get(x).forEach(c=>{ const k=colOf(c); o[k]=(o[k]||0)+c[M.claims]; o.total+=c[M.claims]; if(modMode==='families'&&IV_FAMILIES.includes(k)) o._iv=(o._iv||0)+c[M.claims]; }); return o; });
+    const trows=xs.map(x=>{ const o={name:lab(x),_x:x,total:0}; g.get(x).forEach(c=>{ const k=colOf(c); o[k]=(o[k]||0)+c[M.claims]; o.total+=c[M.claims]; if(mode==='families'&&IV_FAMILIES.includes(k)) o._iv=(o._iv||0)+c[M.claims]; }); return o; });
     const T={name:'Total',_class:'total',total:live.reduce((a,c)=>a+c[M.claims],0),_iv:live.filter(c=>IV_FAMILIES.includes(MOD_IDX[c[K.visit]])).reduce((a,c)=>a+c[M.claims],0)}; colsK.forEach(k=>T[k]=tot[k]); trows.push(T);
     const prevOf=i=>trows[i+1]&&!trows[i+1]._class?trows[i+1]:null;
     const cell=(r,k,i)=>{ const v=r[k]||0; if(r._class) return fmt.int(v); const p=prevOf(i); const d=p?v-(p[k]||0):0; const s=h('span'); s.append(fmt.int(v)); if(p&&d){ s.append(h('small',{style:'color:'+(d>0?'var(--ok)':'var(--bad)')+';margin-left:4px',text:(d>0?'+':'−')+Math.abs(d)})); } return s; };
-    const cols=[{label:byWeek?'Week':'Month',key:'name'},...(modMode==='families'?[{label:'All IVs',num:1,render:(r)=>{ const i=trows.indexOf(r); return cell(r,'_iv',i); }}]:[]),...colsK.map(k=>({label:k,num:1,render:r=>cell(r,k,trows.indexOf(r))})),{label:'All encounters',num:1,render:r=>cell(r,'total',trows.indexOf(r))}];
+    const cols=[{label:byWeek?'Week':'Month',key:'name'},...(mode==='families'?[{label:'All IVs',num:1,render:(r)=>{ const i=trows.indexOf(r); return cell(r,'_iv',i); }}]:[]),...colsK.map(k=>({label:k,num:1,render:r=>cell(r,k,trows.indexOf(r))})),{label:'All encounters',num:1,render:r=>cell(r,'total',trows.indexOf(r))}];
     table(el('modTable'),cols,trows,{empty:'No encounters in this selection.'});
-    el('modHint').textContent=`Claims in eCW by date of service (report 361.05), one per claim, cancelled and no-show left out. This is not a count of appointments: a claim exists only once the visit note is locked, so the latest weeks are incomplete and rise as notes get locked.${modOpenNote()} ${modMode==='families'?'Columns group the eCW visit types into modalities; switch to “Every visit type” to see the raw types.':'One column per eCW visit type, as named in eCW.'} Small figures show the change from the previous ${byWeek?'week':'month'}. Follows every filter.`;
+    el('modToggle').hidden=apptKind!=='all';
+    el('modHint').textContent=`${apptKind==='all'?'':KINDS.find(k=>k[0]===apptKind)[1]+' only. '}Claims in eCW by date of service (report 361.05), one per claim, cancelled and no-show left out. This is not a count of appointments: a claim exists only once the visit note is locked, so the latest weeks are incomplete and rise as notes get locked.${modOpenNote()} ${mode==='families'?'Columns group the eCW visit types into modalities; switch to “Every visit type” to see the raw types.':'One column per eCW visit type, as named in eCW.'} Small figures show the change from the previous ${byWeek?'week':'month'}. Follows every filter.`;
   }
 
   // Bank-side cells for the current filters. Period: deposit date. Payer: only deposits that can be attributed to a payer
@@ -1248,9 +1401,10 @@ button.ghost.gold:hover{background:#dcc48f}
     } else if(label==='Billed'){
       bigValue(body,fmt.usd(T.billed),def); bridge();
       payerTable('billed','By payer','Who the claims were sent to.');
-      const vg=group(rows,'visit'); const vr=[...vg.entries()].map(([i,rs])=>({name:D.dims.visit[i],v:sum(rs,'billed'),t:totals(rs)})).sort((a,b)=>b.v-a.v).slice(0,12);
-      table(section(body,'Top services','The twelve services with the most billed charges.'),[{label:'Service',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.v)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Rate',num:1,render:r=>ratePill(r.t.rate)}],vr);
-      const zero=rows.reduce((a,c)=>a+(c[M.billed]===0?c[M.claims]:0),0); if(zero) noteBox(body,`<strong>${fmt.int(zero)} visits in this selection have no charge entered</strong>, so they add nothing to Billed. Either the charge was never entered or the report does not carry it.`);
+      const vg=group(rows,'visit'); const ncs=ncByService(rows); const vr=[...vg.entries()].map(([i,rs])=>({name:D.dims.visit[i],v:sum(rs,'billed'),t:totals(rs),nc:ncs[D.dims.visit[i]]||0})).sort((a,b)=>b.v-a.v||b.t.claims-a.t.claims);
+      const nsvc=vr.length; vr.push({name:'Total',v:T.billed,t:T,nc:vr.reduce((a,r)=>a+r.nc,0),_class:'total'});
+      table(section(body,'Every service',`All ${nsvc} services in this selection, largest first. “No charge” counts the claims with nothing billed.`),[{label:'Service',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'No charge',num:1,render:r=>r.nc?h('span',{class:'pill warn',text:fmt.int(r.nc)}):'–'},{label:'Billed',num:1,render:r=>fmt.usd(r.v)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Rate',num:1,render:r=>ratePill(r.t.rate)}],vr);
+      noChargeBlock(body);
     } else if(label==='Collected on these claims'){
       bigValue(body,fmt.usd(T.payments),def);
       noteBox(body,`<strong>Insurance ${fmt.usd(T.payerPayments)} · Patient ${fmt.usd(T.patientPayments)}.</strong> This is what eCW has posted on the claims in the selection, up to the export date (${D.asOf}). It is not the money that arrived in the period; that is “Cash received”.`);
@@ -1267,6 +1421,7 @@ button.ghost.gold:hover{background:#dcc48f}
       bigValue(body,fmt.usd(T.writeoff),def); bridge(); payerTable('writeoff','By payer','Money that was collectible and was given up: unappealed denials, timely-filing losses, courtesy discounts.');
     } else if(label==='Balance still due'){
       bigValue(body,fmt.usd(T.balanceDue),def);
+      funnelBlock(section(body,'Where this balance stands','Sorted by what has happened to each claim so far. “No response” means no insurer payment, adjustment or write-off is posted.'),rows,false);
       noteBox(body,`<strong>Insurance ${fmt.usd(split.ins)} · Patient ${fmt.usd(split.pat)}.</strong> Patient balances are claims under the patient payer or with eCW status PAT (responsibility moved to the patient).`);
       bridge();
       const ga=group(rows,'aging'); const ar=D.agingBuckets.map((b,i)=>({name:b,v:ga.has(i)?sum(ga.get(i),'balanceDue'):0})); ar.push({name:'Total',v:T.balanceDue,_class:'total'});
@@ -1500,10 +1655,210 @@ button.ghost.gold:hover{background:#dcc48f}
     document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&modal.classList.contains('open')) close(); });
   })();
 
+  // =====================================================================================================
+  // Company overview: tabs, collapsible sections and the views added for the monthly reporting dashboard
+  // =====================================================================================================
+  const TABS=[['billing','Billing'],['appointments','Appointments'],['finance','Finance'],['marketing','Marketing / Inquiries'],['journey','New patients & 9-month program']];
+  let activeTab='billing';
+  function showTab(t, opts={}){
+    if(!TABS.some(x=>x[0]===t)) t='billing'; activeTab=t;
+    document.querySelectorAll('[data-tab]').forEach(n=>n.classList.toggle('tab-off', !n.dataset.tab.split(' ').includes(t)));
+    document.querySelectorAll('#tabs button').forEach(b=>{ const on=b.dataset.t===t; b.classList.toggle('on',on); b.setAttribute('aria-selected',String(on)); });
+    if(!opts.keepHash){ try{ history.replaceState(null,'','#'+t); }catch(e){} }
+    if(!opts.noScroll) scrollTo({top:0});
+  }
+  (function(){ const nav=el('tabs'); TABS.forEach(([k,n])=>{ const b=h('button',{type:'button',role:'tab','data-t':k,text:n}); b.onclick=()=>showTab(k); nav.append(b); });
+    // A link or address that points at a section opens the tab that holds it.
+    const go=()=>{ const id=decodeURIComponent(location.hash.slice(1)); if(!id) return showTab('billing',{keepHash:true,noScroll:true}); if(TABS.some(x=>x[0]===id)) return showTab(id,{keepHash:true,noScroll:true});
+      const node=document.getElementById(id); if(!node) return showTab('billing',{keepHash:true,noScroll:true}); const holder=node.closest('[data-tab]'); showTab(holder?holder.dataset.tab.split(' ')[0]:activeTab,{keepHash:true,noScroll:true});
+      const card=node.closest('.card.collapsed'); if(card) card.classList.remove('collapsed'); setTimeout(()=>node.scrollIntoView({block:'start'}),30); };
+    addEventListener('hashchange',go); go(); })();
+
+  // Every card can be folded. The choice is remembered on this device only.
+  function makeCollapsible(){
+    let saved={}; try{ saved=JSON.parse(localStorage.getItem('hx-collapsed')||'{}'); }catch(e){}
+    const keep=()=>{ try{ localStorage.setItem('hx-collapsed',JSON.stringify(saved)); }catch(e){} };
+    document.querySelectorAll('.wrap .card').forEach(card=>{ if(card.dataset.col) return;
+      let head=card.querySelector(':scope > .card-head');
+      if(!head){ const h2=card.querySelector(':scope > h2'); if(!h2) return; head=h('div',{class:'card-head'}); const box=h('div'); card.insertBefore(head,h2); box.append(h2); const nx=head.nextElementSibling; if(nx&&nx.matches('p.hint')) box.append(nx); head.append(box); }
+      const h2=head.querySelector('h2'); if(!h2) return; card.dataset.col='1'; card.classList.add('collapsible');
+      const key=card.id||h2.textContent.trim(); const btn=h('button',{class:'col-btn',type:'button','aria-label':'Collapse or expand this section'});
+      const set=on=>{ card.classList.toggle('collapsed',on); btn.setAttribute('aria-expanded',String(!on)); btn.title=on?'Expand this section':'Collapse this section'; };
+      const flip=()=>{ const on=!card.classList.contains('collapsed'); set(on); if(on) saved[key]=1; else delete saved[key]; keep(); };
+      btn.onclick=flip; h2.addEventListener('click',flip); head.append(btn); set(!!saved[key]); });
+    const all=on=>{ document.querySelectorAll('.wrap .card.collapsible').forEach(card=>{ const holder=card.closest('[data-tab]'); if(holder&&holder.classList.contains('tab-off')) return; card.classList.toggle('collapsed',on); const b=card.querySelector(':scope > .card-head > .col-btn'); if(b) b.setAttribute('aria-expanded',String(!on)); const k=card.id||card.querySelector('h2').textContent.trim(); if(on) saved[k]=1; else delete saved[k]; }); keep(); };
+    el('colAll').onclick=()=>all(true); el('expAll').onclick=()=>all(false);
+  }
+
+  function kpiTiles(node, list){ node.innerHTML=''; list.forEach(k=>{ const click=k.go||(k.metric===false?null:()=>openMetric(k.l));
+    const t=h('div',{class:'tile'+(click?' clickable':'')+(k.hero?' hero':'')}); if(click){ t.setAttribute('role','button'); t.tabIndex=0; t.title='Click to see how this figure is built'; t.addEventListener('click',click); t.addEventListener('keydown',e=>{ if(e.key==='Enter') click(); }); }
+    const l=h('div',{class:'l'}); if(k.c) l.append(h('i',{class:'swatch',style:'background:'+k.c})); l.append(document.createTextNode(k.l)); helpTip(l,k.l); t.append(l,h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); node.append(t); }); }
+
+  // ---------- Billing: where the open balance stands ----------
+  const FN=[['w0','With the insurer, no response yet · up to 90 days','Normal waiting time. If a claim passes 45 days, confirm the payer has it on file.'],
+            ['w1','With the insurer, no response · 91 to 180 days','Call the payer now. Confirm the claim was received, ask what is missing, such as records or an authorization, and resubmit.'],
+            ['w2','With the insurer, no response · over 180 days','At risk of a timely-filing denial. Decide claim by claim: prove it was filed on time and appeal, or write it off.'],
+            ['resp','Insurer answered, balance still open','Paid short or denied in part. Read the remittance: appeal, bill the secondary, move it to the patient or write it off.'],
+            ['pat','Patient owes','Send statements, follow up and offer payment plans.']];
+  const fnIsPat=c=>/^(patient|self-pay)$/i.test(D.dims.payer[c[K.payer]])||D.dims.status[c[K.status]]==='PAT';
+  const fnAmt={ pat:c=>fnIsPat(c)?c[M.balanceDue]:0, resp:c=>fnIsPat(c)?0:c[M.balanceDue]-(c[M.balanceNoResp]||0),
+                w0:c=>!fnIsPat(c)&&c[K.aging]<=2?(c[M.balanceNoResp]||0):0, w1:c=>!fnIsPat(c)&&c[K.aging]>2&&c[K.aging]<=4?(c[M.balanceNoResp]||0):0, w2:c=>!fnIsPat(c)&&c[K.aging]>4?(c[M.balanceNoResp]||0):0 };
+  const fnCnt={ pat:c=>fnIsPat(c)?(c[M.openClaims]||0):0, resp:c=>fnIsPat(c)?0:(c[M.openClaims]||0)-(c[M.openNoResp]||0),
+                w0:c=>!fnIsPat(c)&&c[K.aging]<=2?(c[M.openNoResp]||0):0, w1:c=>!fnIsPat(c)&&c[K.aging]>2&&c[K.aging]<=4?(c[M.openNoResp]||0):0, w2:c=>!fnIsPat(c)&&c[K.aging]>4?(c[M.openNoResp]||0):0 };
+  const fnColors=()=>({w0:css('--s-neutral'),w1:css('--s4'),w2:css('--bad'),resp:css('--s1'),pat:css('--s2')});
+  function funnelBlock(node, rows, clickable){
+    node.innerHTML=''; if(M.balanceNoResp==null){ node.append(h('div',{class:'empty',text:'Reload the claim export to see this breakdown.'})); return null; }
+    const col=fnColors(); const st=FN.map(([k,name,todo])=>({k,name,todo,amt:rows.reduce((a,c)=>a+fnAmt[k](c),0),n:rows.reduce((a,c)=>a+fnCnt[k](c),0)}));
+    const tot=st.reduce((a,s)=>a+s.amt,0), totN=st.reduce((a,s)=>a+s.n,0);
+    if(tot<=0){ node.append(h('div',{class:'empty',text:'No open balance in this selection.'})); return {st,tot}; }
+    const bar=h('div',{class:'fn-bar',role:'img','aria-label':'Open balance by stage'}); st.forEach(s=>{ if(s.amt>0) bar.append(h('i',{style:`width:${s.amt/tot*100}%;background:${col[s.k]}`,title:`${s.name}: ${fmt.usd(s.amt)}`})); }); node.append(bar);
+    const box=h('div'); node.append(box);
+    table(box,[{label:'Where it stands',render:r=>{ const sp=h('span',{style:'white-space:normal;display:block;min-width:230px'}); if(r.k) sp.append(h('i',{class:'fn-key',style:'background:'+col[r.k]})); sp.append(r.name); return sp; }},
+      {label:'Claims',num:1,render:r=>fmt.int(r.n)},{label:'Balance',num:1,render:r=>h('strong',{text:fmt.usd(r.amt)})},{label:'Share',num:1,render:r=>fmt.pct(r.amt/tot)},
+      {label:'What to do',render:r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:300px;max-width:560px;white-space:normal;line-height:1.45',text:r.todo||''})}],
+      [...st,{name:'Total still due',amt:tot,n:totN,_class:'total'}], clickable?{onRow:r=>openFunnel(r.k)}:{});
+    return {st,tot};
+  }
+  function funnelStatusRows(rows){ const g=group(rows,'status'); return [...g.entries()].map(([i,rs])=>{ const bal=sum(rs,'balanceDue'), nr=rs.reduce((a,c)=>a+(c[M.balanceNoResp]||0),0), old=rs.reduce((a,c)=>a+(c[K.aging]>4?c[M.balanceDue]:0),0);
+      return {name:D.dims.status[i],bal,nr,old,n:rs.reduce((a,c)=>a+(c[M.openClaims]||0),0),t:totals(rs)}; }).filter(r=>r.bal>0.5).sort((a,b)=>b.bal-a.bal); }
+  const fnShows=r=>{ if(r.name==='PAT') return 'Balance moved to the patient.'; const s=r.bal?r.nr/r.bal:0; const paid=r.t.billed?r.t.payments/r.t.billed:0;
+    if(s>=0.85) return 'No insurer payment or adjustment is posted on these claims: still waiting for an answer.'; if(s<=0.2) return `The insurer has answered (${fmt.pct(paid)} of billed paid so far) and this is what remains.`; return `Mixed: ${fmt.pct(s)} of this balance has no insurer answer posted.`; };
+  function renderFunnel(rows){
+    const sec=el('funnelSection'); if(!sec) return; const r=funnelBlock(el('funnel'),rows,true); if(!r) return;
+    el('funnelHint').textContent=`The ${fmt.usd(r.tot)} still due, sorted by what has happened to each claim so far. “No response” means eCW shows no insurer payment, adjustment or write-off on the claim. Click a line to see the payers and services behind it. Follows every filter.`;
+    const sr=funnelStatusRows(rows); const tot=sr.reduce((a,x)=>a+x.bal,0);
+    table(el('funnelStatus'),[{label:'eCW status code',key:'name'},{label:'Claims with a balance',num:1,render:x=>fmt.int(x.n)},{label:'Balance',num:1,render:x=>h('strong',{text:fmt.usd(x.bal)})},{label:'Share',num:1,render:x=>fmt.pct(tot?x.bal/tot:NaN)},{label:'Over 180 days',num:1,render:x=>x.old>0.5?fmt.usd(x.old):'–'},
+      {label:'What the payments show',render:x=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:300px;max-width:520px;white-space:normal;line-height:1.45',text:x._class?'':fnShows(x)})},
+      {label:'Meaning in your workflow',render:x=>x._class?'':h('span',{class:'pill todo',text:'to confirm with billing'})}],
+      [...sr,{name:'Total',bal:tot,n:sr.reduce((a,x)=>a+x.n,0),old:sr.reduce((a,x)=>a+x.old,0),_class:'total'}]);
+    const A=D.aging; const whole=!F.payer.get()&&!F.provider.get()&&!F.visit.get()&&periodState.id==='all';
+    el('funnelNote').innerHTML=`<strong>How to turn this into a to-do list.</strong> The first table already separates claims nobody has answered from claims the insurer answered and patient balances. To split it further into denied and in appeal, medical records requested, or sent to a secondary payer, billing needs to say what each eCW status code means; the codes are in the export but eCW has them in no group.`+(whole&&A&&A.notSubmitted?` eCW’s own aging report lists <strong>${fmt.usd(A.notSubmitted)}</strong>${A.notSubmittedClaims?` on ${fmt.int(A.notSubmittedClaims)} claims`:''} as not submitted to the payer yet; that money sits inside the “no response” lines.`:'');
+  }
+  function openFunnel(k){ if(!LAST||!k) return; const stage=FN.find(f=>f[0]===k); const rows=LAST.rows.filter(c=>fnAmt[k](c)>0.005||fnCnt[k](c)>0);
+    const body=openPanel('Where the open balance stands', stage[1], el('scope').textContent.replace('Showing: ','Within: '));
+    const amt=rows.reduce((a,c)=>a+fnAmt[k](c),0), n=rows.reduce((a,c)=>a+fnCnt[k](c),0);
+    bigValue(body,fmt.usd(amt),{what:`${fmt.int(n)} claims. ${stage[2]}`});
+    const by=(dim,names)=>{ const g=group(rows,dim); return [...g.entries()].map(([i,rs])=>({name:names[i],v:rs.reduce((a,c)=>a+fnAmt[k](c),0),n:rs.reduce((a,c)=>a+fnCnt[k](c),0)})).filter(r=>r.v>0.5).sort((a,b)=>b.v-a.v).concat([{name:'Total',v:amt,n,_class:'total'}]); };
+    const cols=first=>[{label:first,key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.n)},{label:'Balance',num:1,render:r=>fmt.usd(r.v)},{label:'Share',num:1,render:r=>fmt.pct(amt?r.v/amt:NaN)}];
+    table(section(body,'By payer','Who owes it.'),cols('Payer'),by('payer',D.dims.payer));
+    table(section(body,'By service','Every service in this stage.'),cols('Service'),by('visit',D.dims.visit));
+    table(section(body,'By eCW claim status','Status codes as exported.'),cols('Status code'),by('status',D.dims.status));
+    const bm={}; rows.forEach(c=>{ const o=bm[c[K.month]]=bm[c[K.month]]||{v:0,n:0}; o.v+=fnAmt[k](c); o.n+=fnCnt[k](c); });
+    table(section(body,'By month of service','Most recent first.'),cols('Month'),Object.keys(bm).sort().reverse().filter(m=>bm[m].v>0.5).map(m=>({name:fmt.monthLong(m),...bm[m]})));
+  }
+
+  // ---------- Appointments ----------
+  const KINDS=[['all','All appointments'],['iv','IV infusions'],['eboo','EBOO'],['newpt','New patient exams'],['office','Follow-ups and office visits'],['dx','Diagnostics and labs'],['proc','Procedures'],['energy','Laser and energetics'],['other','Everything else']];
+  const kindOf=t=>{ if(/eboo/i.test(t)) return 'eboo'; if(/cash add on/i.test(t)) return 'other'; const f=modOf(t); if(IV_FAMILIES.includes(f)) return 'iv'; if(/new patient|initial visit/i.test(t)&&!/follow/i.test(t)) return 'newpt';
+    if(f==='Office visits') return 'office'; if(f==='Diagnostics & labs') return 'dx'; if(['Trigger Point','Acupuncture','Chiropractic','Pellets','PRP'].includes(f)) return 'proc'; if(['Erchonia Laser','Energetics','Nano Bath'].includes(f)) return 'energy'; return 'other'; };
+  let apptKind='all';
+  const ATTENDED=['IV Locked','Check Out','IV Complete','IV in session','Check-In'];
+  function apptRows(kind){ const V=D.visits; const mi=Object.fromEntries(V.measures.map((m,i)=>[m,i])); const skip=new Set(['Cancelled','No-Show']);
+    const billed={}; cells.forEach(c=>{ if(skip.has(D.dims.vstatus[c[K.vstatus]])||c[M.billed]<=0) return; const t=D.dims.visit[c[K.visit]]; billed[t]=(billed[t]||0)+c[M.claims]; });
+    return Object.keys(V.byType).filter(t=>kind==='all'||kindOf(t)===kind).map(t=>{ const b=V.byType[t], s=V.byTypeStatus[t]||{}; const att=ATTENDED.reduce((a,k)=>a+(s[k]||0),0); const lost=b[mi.cancelled]+b[mi.noShow]+b[mi.rescheduled];
+      const open=(s['IV Complete']||0)+(s['IV in session']||0)+(s['Check-In']||0); const cl=billed[t]||0;
+      return {name:t,sched:b[mi.visits],lost,att,later:Math.max(0,b[mi.visits]-lost-att),locked:b[mi.locked],open,claims:cl,wait:Math.max(0,att-cl)}; }).sort((a,b)=>b.sched-a.sched); }
+  function renderAppointments(rows){
+    const sel=el('apptKind'); if(!sel.options.length){ KINDS.forEach(([k,n])=>sel.append(h('option',{value:k,text:n}))); sel.onchange=()=>{ apptKind=sel.value; render(); }; }
+    const V=D.visits, box=el('apptSection'); if(!V||!V.byTypeStatus){ box.hidden=true; } else { box.hidden=false;
+      const rs=apptRows(apptKind); const T={name:'Total',_class:'total'}; ['sched','lost','att','later','locked','open','claims','wait'].forEach(k=>T[k]=rs.reduce((a,r)=>a+r[k],0));
+      const kn=KINDS.find(k=>k[0]===apptKind)[1];
+      tiles(el('kpisAppt'),[{l:'On the schedule',v:fmt.int(T.sched),d:`${kn} · ${fmt.int(T.lost)} cancelled, no-show or rescheduled`},{l:'Attended',v:fmt.int(T.att),d:`${fmt.pct(T.sched?T.att/T.sched:NaN)} of what was scheduled · ${fmt.int(T.open)} not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},{l:'Attended, no claim yet',v:fmt.int(T.wait),d:'still waiting to be billed'}]);
+      el('apptHint').textContent=`The eCW schedule (report 13.07 of ${V.asOf}) next to the claims (report 361.05 of ${D.asOf}). All dates: the schedule export carries no appointment date, so these figures cannot follow the Period filter yet. Use “Show” to look at one kind of appointment, for example IV infusions.`;
+      const num=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
+      table(el('apptTable'),[{label:'Type of appointment',key:'name'},{label:'On the schedule',...num('sched')},{label:'Cancelled or missed',...num('lost')},{label:'Attended',num:1,render:r=>h('strong',{text:fmt.int(r.att)})},{label:'Note locked',...num('locked')},{label:'Attended, not closed',num:1,render:r=>r.open?h('span',{class:'pill warn',text:fmt.int(r.open)}):'–'},{label:'Billed claims',...num('claims')},{label:'Attended, no claim yet',num:1,render:r=>r.wait?h('span',{class:'pill '+(r._class?'warn':r.wait/Math.max(1,r.att)>0.2?'crit':'warn'),text:fmt.int(r.wait)}):'–'}],[...rs,T],{empty:'No appointments of this kind in the schedule report.'});
+      el('apptNote').innerHTML=`<strong>How to read it.</strong> “Attended” is every appointment in Check-In, IV in session, IV Complete, IV Locked or Check Out. “Attended, not closed” are visits that were never moved to IV Locked or Check Out; eCW creates the claim when the note is locked, so those are the visits waiting to be billed. Cash add-ons, vitals, laser and similar services are not billed to insurance and will always show a gap. The list by patient is in the private worklist, not on this page.`; }
+    // New patient exams by type of coverage (claims, follows the filters)
+    const skip=new Set(['Cancelled','No-Show']); const cls=n=>/^(patient|self-pay)$/i.test(n)?'cash':/medicare|aarp/i.test(n)?'medicare':'ppo';
+    const np=rows.filter(c=>kindOf(D.dims.visit[c[K.visit]])==='newpt'&&!skip.has(D.dims.vstatus[c[K.vstatus]]));
+    const bm={}; const types=new Set(); np.forEach(c=>{ const o=bm[c[K.month]]=bm[c[K.month]]||{ppo:0,medicare:0,cash:0}; o[cls(D.dims.payerOrig[c[ORIG]])]+=c[M.claims]; types.add(D.dims.visit[c[K.visit]]); });
+    const nr=Object.keys(bm).sort().reverse().map(m=>({name:fmt.monthLong(m),...bm[m]})); const nt={name:'Total',_class:'total',ppo:0,medicare:0,cash:0}; nr.forEach(r=>{ nt.ppo+=r.ppo; nt.medicare+=r.medicare; nt.cash+=r.cash; });
+    el('npHint').textContent=`Completed new patient exams with a claim in eCW, by month of service. Visit types counted: ${[...types].sort().join(', ')||'none in this selection'}. Follows the filters above.`;
+    const nc=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
+    table(el('npTable'),[{label:'Month',key:'name'},{label:'Commercial insurance (PPO)',...nc('ppo')},{label:'Medicare',...nc('medicare')},{label:'Cash pay',...nc('cash')},{label:'Total',num:1,render:r=>h('strong',{text:fmt.int(r.ppo+r.medicare+r.cash)})}],nr.length?[...nr,nt]:[],{empty:'No new patient exams in this selection.'});
+  }
+
+  // ---------- Finance: income, money out and net by period ----------
+  let finGran='month', finMode='amount';
+  function bankModel(){ const B=D.bank; if(!B) return null; const months=B.months.slice(); const idx=Object.fromEntries(months.map((m,i)=>[m,i])); const z=()=>months.map(()=>0);
+    const src=[['insurance','Insurance by EFT'],['checks','Check deposits'],['patient_card','Patient card payments'],['patient_other','RepeatMD'],['other_income','Other income']];
+    const vals=Object.fromEntries(src.map(([k])=>[k,z()])); B.cells.forEach(c=>{ if(vals[c.cat]&&c.month in idx) vals[c.cat][idx[c.month]]+=c.amount; });
+    const inc=z(); src.forEach(([k])=>vals[k].forEach((v,i)=>inc[i]+=v)); const out=months.map(m=>(B.statementTotals[m]||{}).debits||0);
+    return {months, lines:[{name:'Income',head:1},...src.map(([k,n])=>({name:n,depth:1,values:vals[k]})),{name:'Total income',total:1,values:inc},{name:'Money out',head:1},{name:'Every payment and withdrawal on the statement',depth:1,values:out,cost:1},{name:'Net for the period',total:1,diff:1,values:inc.map((v,i)=>v-out[i])}], income:inc, out}; }
+  function periodsOf(months, gran){ const g=new Map(); months.forEach((m,i)=>{ const [y,mo]=m.split('-').map(Number); const key=gran==='month'?m:gran==='quarter'?`${y}-Q${Math.floor((mo-1)/3)+1}`:String(y); if(!g.has(key)) g.set(key,[]); g.get(key).push(i); });
+    const need=gran==='month'?1:gran==='quarter'?3:12; return [...g.entries()].map(([key,idx])=>({key,idx,partial:idx.length<need,label:gran==='month'?fmt.month(key):gran==='quarter'?key.split('-')[1]+' '+key.split('-')[0]:key})); }
+  const shiftIdx=(months,idx,by)=>{ const map=Object.fromEntries(months.map((m,i)=>[m,i])); const out=idx.map(i=>{ const [y,mo]=months[i].split('-').map(Number); const d=new Date(y,mo-1-by,1); return map[d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')]; }); return out.every(x=>x!=null)?out:null; };
+  function plTable(node, model, gran, mode){
+    node.innerHTML=''; const ps=periodsOf(model.months,gran); const step=gran==='month'?1:gran==='quarter'?3:12; const wrap=h('div',{class:'table-wrap'}); const t=h('table'); const thead=h('thead'); const hr=h('tr'); hr.append(h('th',{text:''}));
+    ps.forEach(p=>hr.append(h('th',{class:'n',text:p.label+(p.partial?' *':'')}))); thead.append(hr); t.append(thead); const tb=h('tbody'); const sumAt=(vals,idx)=>idx.reduce((a,i)=>a+(vals[i]||0),0);
+    model.lines.forEach(L=>{ const tr=h('tr',{class:L.head?'pl-head':L.total?'pl-total':''}); tr.append(h('td',{class:L.depth?'pl-d'+L.depth:'',text:L.name}));
+      ps.forEach(p=>{ const td=h('td',{class:'n'}); if(!L.head){ const v=sumAt(L.values,p.idx);
+          if(mode==='amount') td.textContent=fmt.usd(v);
+          else { const cmp=shiftIdx(model.months,p.idx,mode==='prev'?step:12); if(!cmp){ td.textContent='–'; td.title='No data for the period to compare with'; } else { const c=sumAt(L.values,cmp); if(L.diff){ const d=v-c; td.append(h('span',{class:Math.abs(d)<0.5?'':(d>0?'up':'down'),text:(d>0?'+':'')+fmt.usd(d)})); td.title=`${fmt.usd(v)} against ${fmt.usd(c)}`; } else if(Math.abs(c)<0.5){ td.textContent='–'; } else { const d=(v-c)/Math.abs(c); const good=L.cost?d<0:d>0; td.append(h('span',{class:Math.abs(d)<0.005?'':(good?'up':'down'),text:(d>0?'+':d<0?'−':'')+fmt.pct(Math.abs(d))})); td.title=`${fmt.usd(v)} against ${fmt.usd(c)}`; } } } }
+        tr.append(td); }); tb.append(tr); });
+    t.append(tb); wrap.append(t); node.append(wrap); wrap.scrollLeft=wrap.scrollWidth; return ps; }
+  function renderFinance(cashTile){
+    const mdl=bankModel(); const sec=el('finSection'); const Q=window.FINANCE_DATA||null;
+    document.querySelectorAll('#finGran button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===finGran); b.onclick=()=>{ finGran=b.dataset.v; render(); }; });
+    document.querySelectorAll('#finMode button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===finMode); b.onclick=()=>{ finMode=b.dataset.v; render(); }; });
+    const kf=cashTile?[cashTile]:[];
+    if(!mdl){ sec.hidden=true; kpiTiles(el('kpisFin'),kf); return; } sec.hidden=false;
+    // tiles for the selected period: whole months only, because money out is a monthly statement total
+    const r=activeRange(); const last=m=>{ const [y,mo]=m.split('-').map(Number); return iso(new Date(y,mo,0)); };
+    const inR=mdl.months.map((m,i)=>(!r||(m+'-01'>=iso(r[0])&&last(m)<=iso(r[1])))?i:-1).filter(i=>i>=0);
+    const inc=inR.reduce((a,i)=>a+mdl.income[i],0), out=inR.reduce((a,i)=>a+mdl.out[i],0); const span=inR.length?(inR.length===1?fmt.monthLong(mdl.months[inR[0]]):fmt.month(mdl.months[inR[0]])+' to '+fmt.month(mdl.months[inR[inR.length-1]])):'';
+    const none=r&&iso(r[0])>last(mdl.months[mdl.months.length-1])?'no bank statement loaded for this period':'only available for whole months';
+    kf.push({l:'Money out',v:inR.length?fmt.usd(out):'—',d:inR.length?`every payment and withdrawal on the statement · ${span}`:none,metric:false},
+            {l:'Net for the period',v:inR.length?fmt.usd(inc-out):'—',d:inR.length?`${fmt.usd(inc)} in, ${fmt.usd(out)} out · ${span}`:none,metric:false});
+    kpiTiles(el('kpisFin'),kf);
+    const ps=plTable(el('finTable'),mdl,finGran,finMode);
+    el('finHint').textContent=`From the ${D.bank.account} statements, ${fmt.monthLong(mdl.months[0])} to ${fmt.monthLong(mdl.months[mdl.months.length-1])}. Income is every deposit except transfers between Helixona accounts and loans. Choose month, quarter or year, and switch to “vs. previous” or “vs. last year” to see the change.`+(ps.some(p=>p.partial)?' * = period not complete in the data.':'');
+    // year to date against the same months of last year
+    const y=+mdl.months[mdl.months.length-1].slice(0,4); const cur=mdl.months.map((m,i)=>m.startsWith(y+'-')?i:-1).filter(i=>i>=0); const pair=cur.map(i=>[i,mdl.months.indexOf((y-1)+m5(mdl.months[i]))]).filter(p=>p[1]>=0);
+    const S=(vals,ix)=>ix.reduce((a,i)=>a+vals[i],0); const mlab=ix=>ix.length?(fmt.monthLong(mdl.months[ix[0]]).split(' ')[0].slice(0,3)+(ix.length>1?' to '+fmt.monthLong(mdl.months[ix[ix.length-1]]).split(' ')[0].slice(0,3):'')):'';
+    const net=mdl.income.map((v,i)=>v-mdl.out[i]); const rowsY=[['Total income',mdl.income,false],['Money out',mdl.out,true],['Net',net,false]].map(([name,vals,cost])=>{ const a=S(vals,cur), b=S(vals,pair.map(p=>p[0])), c=S(vals,pair.map(p=>p[1])); return {name,a,b,c,cost,_class:name==='Net'?'total':''}; });
+    const chg=r2=>{ if(!pair.length||Math.abs(r2.c)<0.5) return '–'; const d=(r2.b-r2.c)/Math.abs(r2.c); const good=r2.cost?d<0:d>0; return h('span',{style:'color:var(--'+(good?'ok':'bad')+')',text:(d>0?'+':'−')+fmt.pct(Math.abs(d))}); };
+    table(el('ytdTable'),[{label:'',key:'name'},{label:`${y} to date (${mlab(cur)})`,num:1,render:r2=>fmt.usd(r2.a)},...(pair.length?[{label:`${y}, ${mlab(pair.map(p=>p[0]))}`,num:1,render:r2=>fmt.usd(r2.b)},{label:`${y-1}, same months`,num:1,render:r2=>fmt.usd(r2.c)},{label:'Change',num:1,render:chg}]:[])],rowsY);
+    const thin=pair.length&&S(mdl.income,pair.map(p=>p[1]))<0.25*S(mdl.income,pair.map(p=>p[0]));
+    el('ytdHint').textContent=(pair.length?(pair.length<cur.length?`The statements start in ${fmt.monthLong(mdl.months[0])}, so only ${mlab(pair.map(p=>p[0]))} can be compared with last year.`:'Same months of both years.'):'There is no data for the same months of last year yet.')+(thin?' Those were the first months of the account, so the change says little yet.':'');
+    el('finNote').innerHTML=`<strong>What “money out” is.</strong> It is the total of checks and debits on each monthly statement: payroll, suppliers and rent, but also loan payments and transfers to other accounts. The statement gives one total, not categories, so this is a cash result and not an accounting profit. Expenses by category and net profit or loss will come from QuickBooks in the section below.`+(D.bank.lastDate?` Bank data runs through ${fmtD(new Date(D.bank.lastDate+'T00:00:00'))}.`:'');
+    // QuickBooks profit and loss, when its export has been loaded
+    if(Q&&Q.months&&Q.lines){ el('qbEmpty').hidden=true; el('qbPill').textContent=`QuickBooks · ${Q.basis||'Cash'} basis`; el('qbPill').className='pill'; plTable(el('qbTable'),Q,finGran,finMode);
+      el('qbHint').textContent=`QuickBooks Profit and Loss, ${Q.basis||'cash'} basis, ${fmt.monthLong(Q.months[0])} to ${fmt.monthLong(Q.months[Q.months.length-1])}${Q.asOf?' · exported '+Q.asOf:''}. Uses the same Month / Quarter / Year and comparison switches as the table above.`; }
+    else { el('qbEmpty').hidden=false; el('qbTable').innerHTML=''; }
+  }
+  const m5=m=>m.slice(4);
+
+  // ---------- New patients and the 9-month program ----------
+  const JOURNEY=[['New patient exam','New Patient'],['Diagnostics','Diagnostics'],['MEAD assessment','MEAD Assessment'],['New patient follow-up','New Patient 1 hour Follow Up'],['Baseline & Care Plan Review','Functional Initial Baseline']];
+  function renderJourney(rows){
+    const V=D.visits, P=V&&V.byTypePatients; const na={na:1};
+    if(P){ const st=JOURNEY.map(([step,vt])=>{ const p=P[vt]||[0,0,0]; return {name:step,vt,sched:p[0],done:p[1],missed:p[2],later:Math.max(0,p[0]-p[1]-p[2])}; });
+      const dash=k=>({num:1,render:r=>r.na?'–':fmt.int(r[k])});
+      table(el('journeyTable'),[{label:'Step',render:r=>h('strong',{text:r.name})},{label:'eCW visit type',render:r=>r.na?h('span',{class:'pill todo',text:'not recorded in eCW'}):r.vt},{label:'Patients on the schedule',...dash('sched')},{label:'Completed',...dash('done')},{label:'Missed',...dash('missed')},{label:'Not seen yet',...dash('later')},{label:'% completed',num:1,render:r=>r.na?'–':fmt.pct(r.sched?r.done/r.sched:NaN)}],
+        [...st,{name:'Approved for the 9-month program',...na},{name:'Signed up for the 9-month program',...na},{name:'Acceptance rate (signed up ÷ approved)',...na}]);
+      tiles(el('kpisJourney'),[{l:'New patients seen',v:fmt.int(st[0].done),d:`${fmt.int(st[0].sched)} on the schedule · ${fmt.int(st[0].missed)} missed`},{l:'Baseline & Care Plan Review',v:fmt.int(st[4].done),d:'patients who completed it (FPE in eCW)'},{l:'Approved for the program',v:'—',d:'not recorded in eCW yet'},{l:'Signed up · acceptance rate',v:'—',d:'needs the source of program sign-ups'}]);
+      el('journeyHint').textContent=`From the eCW schedule (report 13.07 of ${V.asOf}), all dates: the export carries no appointment date, so this table cannot be limited to a period yet. The eCW visit type behind each step is shown so the mapping can be corrected.`; }
+    else { el('journeyTable').innerHTML='<div class="empty">Load eCW report 13.07 (Visit Counts) to see this table.</div>'; el('kpisJourney').innerHTML=''; }
+    const skip=new Set(['Cancelled','No-Show']); const idx=JOURNEY.map(([,vt])=>D.dims.visit.indexOf(vt)); const bm={};
+    rows.forEach(c=>{ const j=idx.indexOf(c[K.visit]); if(j<0||skip.has(D.dims.vstatus[c[K.vstatus]])) return; const o=bm[c[K.month]]=bm[c[K.month]]||JOURNEY.map(()=>0); o[j]+=c[M.claims]; });
+    const mr=Object.keys(bm).sort().reverse().map(m=>({name:fmt.monthLong(m),v:bm[m]})); if(mr.length) mr.push({name:'Total',v:JOURNEY.map((_,j)=>mr.reduce((a,r)=>a+r.v[j],0)),_class:'total'});
+    table(el('journeyMonths'),[{label:'Month',key:'name'},...JOURNEY.map(([step],j)=>({label:step,num:1,render:r=>r.v[j]?fmt.int(r.v[j]):'–'}))],mr,{empty:'No A&P visits in this selection.'});
+  }
+
+  function ncByService(rows){ const o={}; if(OW){ owRows().forEach(c=>{ if(c[owK.nocharge]){ const k=owName(c,'visit'); o[k]=(o[k]||0)+c[owN]; } }); } else rows.forEach(c=>{ if(c[M.billed]===0){ const k=D.dims.visit[c[K.visit]]; o[k]=(o[k]||0)+c[M.claims]; } }); return o; }
+  function noChargeBlock(body){ if(!OW) return; const cs=owRows().filter(c=>c[owK.nocharge]); const n=owSum(cs,0);
+    if(!n){ noteBox(body,'<strong>Every claim in this selection has a charge entered.</strong>'); return; }
+    const g={}; cs.forEach(c=>{ const k=owName(c,'visit'); const o=g[k]=g[k]||{name:k,ins:0,cash:0,lk:0,same:0}; if(c[owK.cash]) o.cash+=c[owN]; else o.ins+=c[owN]; if(!c[owK.unlocked]) o.lk+=c[owN]; if(c[owK.sameDay]) o.same+=c[owN]; });
+    const rs=Object.values(g).sort((a,b)=>(b.ins+b.cash)-(a.ins+a.cash)); const tot={name:'Total',_class:'total',ins:0,cash:0,lk:0,same:0}; rs.forEach(r=>{ tot.ins+=r.ins; tot.cash+=r.cash; tot.lk+=r.lk; tot.same+=r.same; });
+    table(section(body,'Claims with no charge entered',`${fmt.int(n)} claims in this selection have nothing billed. Insurance claims with no charge are the unbilled ones; cash-pay claims are add-ons and program visits paid outside eCW.`),[{label:'Service',key:'name'},{label:'Insurance, no charge',num:1,render:r=>r.ins?h('span',{class:'pill crit',text:fmt.int(r.ins)}):'–'},{label:'Cash pay, no charge',num:1,render:r=>r.cash?fmt.int(r.cash):'–'},{label:'Note locked',num:1,render:r=>fmt.int(r.lk)},{label:'Another claim billed that day',num:1,render:r=>r.same?fmt.int(r.same):'–'}],[...rs,tot]);
+    const p=h('p',{style:'margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap'}); const b1=h('button',{class:'btn-sm',type:'button',text:'Every unbilled insurance line'}); b1.onclick=()=>openWorkDetail('unbilled'); const b2=h('button',{class:'btn-sm',type:'button',text:'Every cash-pay line with no charge'}); b2.onclick=()=>openWorkDetail('cash'); p.append(b1,b2); body.append(p); }
+
   el('monthlyToggle').onclick = () => { const t=el('monthlyTable'); t.hidden=!t.hidden; el('monthlyToggle').textContent = t.hidden?'Show as table':'Hide table'; el('monthlyToggle').setAttribute('aria-expanded',String(!t.hidden)); };
   document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{ gran=b.dataset.g; document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b)); render(); });
   let rt; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(render,200); });
   render();
+  makeCollapsible();
 })();
 </script>
 </body>
