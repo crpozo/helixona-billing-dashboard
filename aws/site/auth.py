@@ -25,6 +25,7 @@ POOL_ID = os.environ.get("AUTH_POOL_ID", "")
 POOL_REGION = os.environ.get("AUTH_POOL_REGION") or (POOL_ID.split("_")[0] if "_" in POOL_ID else "us-east-1")
 CLIENT_ID = os.environ.get("AUTH_CLIENT_ID", "")
 ALLOWED_GROUPS = {g.strip() for g in os.environ.get("ALLOWED_GROUPS", "").split(",") if g.strip()}
+SECRET_ID = os.environ.get("SIGN_IN_SECRET_ID", "")                    # where this app's registration secret is kept (Secrets Manager)
 TABLE = os.environ.get("SESSION_TABLE", "")
 IDLE = int(os.environ.get("SESSION_IDLE_SECONDS", "900"))              # no activity for this long ends the session
 ABSOLUTE = int(os.environ.get("SESSION_ABSOLUTE_SECONDS", "28800"))    # a session never lasts longer than this
@@ -38,8 +39,9 @@ _cfg = Config(retries={"max_attempts": 2, "mode": "standard"}, connect_timeout=5
 # The sign-in calls are the directory's public ones (identified by the app's id and secret), so they are not signed.
 IDP = boto3.client("cognito-idp", region_name=POOL_REGION, endpoint_url=os.environ.get("COGNITO_ENDPOINT_URL") or None,
                    config=Config(signature_version=UNSIGNED, retries={"max_attempts": 2, "mode": "standard"}, connect_timeout=5, read_timeout=10))
-# Reading the app's secret and checking an account's status need this function's own permissions.
+# Checking whether an account is still enabled and in the group needs this function's own permissions (read-only).
 ADMIN = boto3.client("cognito-idp", region_name=POOL_REGION, endpoint_url=os.environ.get("COGNITO_ENDPOINT_URL") or None, config=_cfg)
+SECRETS = boto3.client("secretsmanager", endpoint_url=os.environ.get("SECRETS_ENDPOINT_URL") or None, config=_cfg)
 DDB = boto3.client("dynamodb", endpoint_url=os.environ.get("DYNAMODB_ENDPOINT_URL") or None, config=_cfg)
 _secret = None
 
@@ -58,9 +60,11 @@ def audit(action, **fields):
 
 
 def client_secret():
+    """The secret of the dashboard's own registration in the directory. An administrator stores it once (aws/admin_setup.sh);
+    this function can read that one secret and cannot read any other application's."""
     global _secret
     if _secret is None:
-        _secret = ADMIN.describe_user_pool_client(UserPoolId=POOL_ID, ClientId=CLIENT_ID)["UserPoolClient"]["ClientSecret"]
+        _secret = json.loads(SECRETS.get_secret_value(SecretId=SECRET_ID)["SecretString"])["clientSecret"]
     return _secret
 
 
@@ -287,7 +291,7 @@ def _password(body, key):
 def handle(path, body, ip):
     """Answers one request of the sign-in screen. Returns (status, json, cookie to set or None)."""
     try:
-        if not POOL_ID or not CLIENT_ID or not TABLE: raise AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
+        if not POOL_ID or not CLIENT_ID or not TABLE or not SECRET_ID: raise AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
         if not allow_attempt(ip):
             audit("rate_limited", ip=ip); raise AuthError("rate_limited", 429, "Too many attempts. Please wait a few minutes and try again.")
         email = _email(body)

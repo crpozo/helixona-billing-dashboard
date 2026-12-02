@@ -20,12 +20,12 @@ BUCKET = "helixona-dashboard-data-000000000000"
 sys.path[:0] = [HERE, os.path.join(AWS_DIR, "site")]
 import fake_directory
 
-os.environ.update(DATA_BUCKET=BUCKET, S3_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}", DYNAMODB_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}",
+os.environ.update(DATA_BUCKET=BUCKET, S3_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}", DYNAMODB_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}", SECRETS_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PORT}",
                   SCRIPTS_DIR=os.path.join(REPO, "scripts"), WORK_DIR=os.path.join(os.environ.get("TMPDIR", "/tmp"), "hx-demo-work"), LOCK_WAIT_SECONDS="0",
                   AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing", AWS_DEFAULT_REGION="us-west-2", AWS_REGION="us-west-2",
                   SES_FROM="reports@example.com", HELIXONA_DASHBOARD_URL=f"http://127.0.0.1:{PORT}/", SITE_URL=f"http://127.0.0.1:{PORT}",
                   AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT, ALLOWED_GROUPS="dashboard",
-                  SESSION_TABLE="helixona-dashboard-sessions", INSECURE_COOKIES="1",
+                  SESSION_TABLE="helixona-dashboard-sessions", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in", INSECURE_COOKIES="1",
                   SESSION_IDLE_SECONDS=os.environ.get("SESSION_IDLE_SECONDS", "900"))
 os.environ.pop("AWS_SESSION_TOKEN", None)
 
@@ -52,6 +52,8 @@ def main():
     boto3.client("dynamodb", endpoint_url=os.environ["DYNAMODB_ENDPOINT_URL"], region_name="us-west-2").create_table(
         TableName="helixona-dashboard-sessions", BillingMode="PAY_PER_REQUEST",
         AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}], KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}])
+    boto3.client("secretsmanager", endpoint_url=os.environ["SECRETS_ENDPOINT_URL"], region_name="us-west-2").create_secret(
+        Name="helixona-dashboard/sign-in", SecretString='{"clientSecret": "%s"}' % fake_directory.SECRET)
     import auth
     auth.IDP = auth.ADMIN = fake_directory.Directory()       # the accounts are made up
     site = load("site_handler", os.path.join(AWS_DIR, "site", "handler.py"))

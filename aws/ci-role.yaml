@@ -1,0 +1,222 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Automatic deployment of the Helixona dashboard. Lets GitHub Actions runs of ONE repository's main branch update the
+  dashboard's own resources, and nothing else in the account. Created once by an administrator (aws/admin_setup.sh).
+
+# What this allows, and what it does not
+#   - Only runs of the named repository and branch can use the role. Forks and pull requests cannot.
+#   - It can change the dashboard's stack, functions, bucket, session table, schedules, firewall and load balancer,
+#     in this region only.
+#   - In the Assistant's directory of accounts it can only look up ids. It cannot create or change accounts, groups
+#     or application registrations, and it cannot read any secret.
+#   - Roles it creates for the dashboard are capped by the "boundary" policy below, so a deployment can never give
+#     the dashboard more access than that, whatever the template says.
+#   - It cannot change itself, the boundary, or this stack.
+# Removing this stack switches automatic deployment off.
+
+Parameters:
+  Repository:
+    Type: String
+    Default: crpozo/helixona-billing-dashboard
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  Branch:
+    Type: String
+    Default: main
+    AllowedPattern: '^[A-Za-z0-9_./-]+$'
+  DashboardStack:
+    Type: String
+    Default: helixona-dashboard
+    AllowedPattern: '^[a-z][a-z0-9-]{2,22}$'
+  DirectoryPoolId:
+    Type: String
+    Description: The Assistant's directory of accounts (Cognito user pool id)
+    AllowedPattern: '^[a-z0-9-]+_[A-Za-z0-9]+$'
+  DirectoryRegion:
+    Type: String
+    Default: us-east-1
+  ExistingProviderArn:
+    Type: String
+    Default: ''
+    Description: ARN of the account's GitHub sign-in provider if it already has one (there can be only one); empty creates it
+
+Conditions:
+  CreateProvider: !Equals [!Ref ExistingProviderArn, '']
+
+Resources:
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # The most that any role of the dashboard may ever be allowed to do.
+  Boundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${DashboardStack}-boundary'
+      Description: The most that any role created for the Helixona dashboard may ever be allowed to do
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: WriteItsOwnLogs
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:PutLogEvents]
+            Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${DashboardStack}-*:*'
+          - Sid: ItsOwnBucket
+            Effect: Allow
+            Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:ListBucket]
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${DashboardStack}-data-${AWS::AccountId}'
+              - !Sub 'arn:${AWS::Partition}:s3:::${DashboardStack}-data-${AWS::AccountId}/*'
+          - Sid: ItsOwnSessions
+            Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+            Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DashboardStack}-*'
+          - Sid: AskTheDirectoryAboutAnAccount
+            Effect: Allow
+            Action: [cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser]
+            Resource: !Sub 'arn:${AWS::Partition}:cognito-idp:${DirectoryRegion}:${AWS::AccountId}:userpool/${DirectoryPoolId}'
+          - Sid: ItsOwnRegistrationSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${DashboardStack}/sign-in-*'
+          - Sid: SendTheReportEmail
+            Effect: Allow
+            Action: ses:SendEmail
+            Resource: '*'
+          - Sid: StartItsOwnFunctions
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${DashboardStack}-*'
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: helixona-ci-dashboard-deploy      # deliberately not "helixona-dashboard-...": it must not be able to manage itself
+      Description: Used by GitHub Actions to deploy the Helixona dashboard
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateProvider, !Ref GitHubProvider, !Ref ExistingProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${Repository}:ref:refs/heads/${Branch}'
+      Policies:
+        - PolicyName: deploy-the-dashboard
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ItsSettingsAndWhereTheSecretIs
+                Effect: Allow
+                Action: [ssm:GetParameter, secretsmanager:DescribeSecret, iam:GetPolicy]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${DashboardStack}/config'
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${DashboardStack}/sign-in-*'
+                  - !Ref Boundary
+              - Sid: TheDashboardStack
+                Effect: Allow
+                Action: cloudformation:*
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${DashboardStack}/*'
+              - Sid: ReadTemplates
+                Effect: Allow
+                Action: [cloudformation:GetTemplateSummary, cloudformation:ValidateTemplate]
+                Resource: '*'
+              - Sid: ItsBuckets
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DashboardStack}-data-${AWS::AccountId}'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DashboardStack}-data-${AWS::AccountId}/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DashboardStack}-artifacts-${AWS::AccountId}'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${DashboardStack}-artifacts-${AWS::AccountId}/*'
+              - Sid: ItsFunctions
+                Effect: Allow
+                Action: lambda:*
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${DashboardStack}-*'
+              - Sid: ItsRolesButOnlyUnderTheCap
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy, iam:DeleteRolePolicy, iam:PutRolePermissionsBoundary]
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DashboardStack}-*'
+                Condition:
+                  StringEquals:
+                    'iam:PermissionsBoundary': !Ref Boundary
+              - Sid: ItsRolesReadTagDelete
+                Effect: Allow
+                Action: [iam:GetRole, iam:GetRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies, iam:TagRole, iam:UntagRole, iam:DeleteRole, iam:UpdateRoleDescription]
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DashboardStack}-*'
+              - Sid: HandItsRolesToItsFunctionsAndSchedules
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DashboardStack}-*'
+                Condition:
+                  StringEquals:
+                    'iam:PassedToService': [lambda.amazonaws.com, scheduler.amazonaws.com]
+              - Sid: ItsLogs
+                Effect: Allow
+                Action: logs:*
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${DashboardStack}-*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${DashboardStack}-*:*'
+              - Sid: ItsSessionTable
+                Effect: Allow
+                Action: dynamodb:*
+                Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DashboardStack}-*'
+              - Sid: ItsSchedules
+                Effect: Allow
+                Action: scheduler:*
+                Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/${DashboardStack}-*'
+              - Sid: ItsAlerts
+                Effect: Allow
+                Action: [sns:*, cloudwatch:PutMetricAlarm, cloudwatch:DeleteAlarms, cloudwatch:TagResource, cloudwatch:UntagResource, cloudwatch:ListTagsForResource]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${DashboardStack}-*'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${DashboardStack}-*'
+              # These services do not let a permission be tied to a name, so they are tied to this region instead.
+              # Only the dashboard lives in this region; the Assistant is in another one.
+              - Sid: FirewallLoadBalancerNetworkCertificateInThisRegionOnly
+                Effect: Allow
+                Action:
+                  - wafv2:*
+                  - elasticloadbalancing:*
+                  - ec2:Describe*
+                  - ec2:CreateSecurityGroup
+                  - ec2:DeleteSecurityGroup
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:UpdateSecurityGroupRuleDescriptionsIngress
+                  - ec2:UpdateSecurityGroupRuleDescriptionsEgress
+                  - ec2:CreateTags
+                  - acm:ListCertificates
+                  - acm:DescribeCertificate
+                  - acm:RequestCertificate
+                  - acm:ListTagsForCertificate
+                  - cloudwatch:DescribeAlarms
+                  - logs:DescribeLogGroups
+                  - ses:GetEmailIdentity
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': !Ref AWS::Region
+              - Sid: LookUpIdsInTheDirectoryNothingMore
+                Effect: Allow
+                Action: [cognito-idp:ListUserPools, cognito-idp:ListUserPoolClients, iam:ListAccountAliases]
+                Resource: '*'
+              - Sid: NeverItself
+                Effect: Deny
+                Action: 'iam:*'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/helixona-ci-*'
+
+Outputs:
+  RoleArn:
+    Description: Set this as the repository variable AWS_DEPLOY_ROLE_ARN in GitHub
+    Value: !GetAtt DeployRole.Arn
+  BoundaryArn:
+    Value: !Ref Boundary

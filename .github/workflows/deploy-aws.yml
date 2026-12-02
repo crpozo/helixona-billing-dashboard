@@ -46,9 +46,11 @@ jobs:
       - name: Settings kept in the AWS account
         run: |
           aws ssm get-parameter --name /helixona-dashboard/config --query Parameter.Value --output text > aws/config.env
+          echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
           # this log is public: keep addresses and the account number out of it
           grep -E '^(SES_FROM|ALERT_TO|REPORT_TO|EXPECTED_ACCOUNT)=' aws/config.env | cut -d= -f2- | tr ',' '\n' | tr -d '" ' | grep . | while read -r v; do echo "::add-mask::$v"; done
       - name: Deploy
+        shell: bash      # with pipefail: a failed deployment must fail this step
         run: YES=1 bash aws/deploy.sh 2>&1 | tee deploy.log
       - name: What happened
         if: always()

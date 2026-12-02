@@ -45,6 +45,14 @@ Parameters:
     Type: String
     Description: The registration of this dashboard in that directory (deploy.sh creates it)
     AllowedPattern: '^[A-Za-z0-9]+$'
+  SignInSecretArn:
+    Type: String
+    Description: Where the secret of that registration is kept (a Secrets Manager secret an administrator stores once with aws/admin_setup.sh)
+    AllowedPattern: '^arn:aws[a-z-]*:secretsmanager:.+:secret:.+$'
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ''
+    Description: Optional. A policy that caps what the roles created here can ever be allowed to do (created with the automatic-deployment setup)
   AllowedGroups:
     Type: String
     Default: dashboard
@@ -92,6 +100,7 @@ Parameters:
     Description: Optional address of the insurance-checks feed, read on the daily refresh
 
 Conditions:
+  HasBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, '']]
   HasAlert: !Not [!Equals [!Ref AlertTo, '']]
   HasSesRegion: !Not [!Equals [!Ref SesRegion, '']]
   WeeklyOn: !Equals [!Ref WeeklyEmail, enabled]
@@ -352,6 +361,7 @@ Resources:
   SiteRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -384,10 +394,14 @@ Resources:
                 Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
                 Resource: !GetAtt SessionTable.Arn
-              - Sid: AskTheDirectoryAboutAnAccount   # its own registration's secret, and whether an account is still enabled and in the group
+              - Sid: AskTheDirectoryAboutAnAccount   # read-only: is this account still enabled and in the group
                 Effect: Allow
-                Action: [cognito-idp:DescribeUserPoolClient, cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser]
+                Action: [cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser]
                 Resource: !Sub 'arn:${AWS::Partition}:cognito-idp:${AuthPoolRegion}:${AWS::AccountId}:userpool/${AuthPoolId}'
+              - Sid: ReadItsOwnRegistrationSecret    # this one secret only; it cannot read any other application's
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SignInSecretArn
 
   SiteFunction:
     Type: AWS::Lambda::Function
@@ -412,6 +426,7 @@ Resources:
           AUTH_POOL_ID: !Ref AuthPoolId
           AUTH_POOL_REGION: !Ref AuthPoolRegion
           AUTH_CLIENT_ID: !Ref AuthClientId
+          SIGN_IN_SECRET_ID: !Ref SignInSecretArn
           ALLOWED_GROUPS: !Ref AllowedGroups
           SESSION_TABLE: !Ref SessionTable
           SESSION_IDLE_SECONDS: !Ref SessionIdleSeconds
@@ -437,6 +452,7 @@ Resources:
   PipelineRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -521,6 +537,7 @@ Resources:
   SchedulerRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:

@@ -20,8 +20,8 @@ os.environ.update(DATA_BUCKET=BUCKET, WORK_DIR=os.path.join(TMP, "work"), SCRIPT
                   HELIXONA_REPORT_TO="one@example.com, two@example.com", HELIXONA_DASHBOARD_URL="https://dashboard.example.com/",
                   SITE_URL="https://dashboard.example.com", AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT,
                   ALLOWED_GROUPS="dashboard", SESSION_TABLE="helixona-dashboard-sessions", SESSION_IDLE_SECONDS="900", SESSION_ABSOLUTE_SECONDS="28800",
-                  SESSION_RECHECK_SECONDS="600")
-for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "DYNAMODB_ENDPOINT_URL", "COGNITO_ENDPOINT_URL", "CHECKS_FEED_URL", "INSECURE_COOKIES"): os.environ.pop(k, None)
+                  SESSION_RECHECK_SECONDS="600", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in")
+for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "DYNAMODB_ENDPOINT_URL", "COGNITO_ENDPOINT_URL", "SECRETS_ENDPOINT_URL", "CHECKS_FEED_URL", "INSECURE_COOKIES"): os.environ.pop(k, None)
 
 import boto3
 from moto import mock_aws
@@ -56,6 +56,7 @@ class Base(unittest.TestCase):
         self.ddb = boto3.client("dynamodb", region_name="us-west-2")
         self.ddb.create_table(TableName="helixona-dashboard-sessions", BillingMode="PAY_PER_REQUEST",
                               AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}], KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}])
+        boto3.client("secretsmanager", region_name="us-west-2").create_secret(Name="helixona-dashboard/sign-in", SecretString=json.dumps({"clientSecret": fake_directory.SECRET}))
         import auth
         self.auth = importlib.reload(auth)                      # fresh clients inside the pretend AWS, fresh settings
         self.directory = fake_directory.Directory()

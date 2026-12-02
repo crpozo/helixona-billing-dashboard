@@ -92,7 +92,7 @@ This adds each person to the group. Someone who has no account yet gets one firs
 
 ## Deploying and updating
 
-From [AWS CloudShell](https://console.aws.amazon.com/cloudshell) in Helixona's account. The first time:
+**Once, by an administrator of the AWS account**, from [AWS CloudShell](https://console.aws.amazon.com/cloudshell):
 
 ```bash
 git clone https://github.com/crpozo/helixona-billing-dashboard.git
@@ -102,17 +102,42 @@ git clone https://github.com/crpozo/helixona-billing-dashboard.git
 cd helixona-billing-dashboard && cp aws/config.example.env aws/config.env
 ```
 
-Fill in `aws/config.env` (at least the address and the sender; each setting is explained in the file). After that,
-and every time there is something new to apply:
+Fill in `aws/config.env` (at least the address and the sender; each setting is explained in the file), then:
 
 ```bash
-cd ~/helixona-billing-dashboard && git pull && bash aws/deploy.sh
+cd ~/helixona-billing-dashboard && git pull && bash aws/admin_setup.sh
 ```
 
-The script shows which AWS account it is signed in to and asks before changing anything. The very first run
-requests the certificate and prints one DNS record to add; it stops there until the record exists. It never
-overwrites the figures already in the bucket. In the Assistant's directory it only adds the dashboard's own
-registration and the `dashboard` group; it changes nothing about the Assistant.
+`admin_setup.sh` shows which AWS account it is signed in to and asks before changing anything. It registers the
+dashboard with the Assistant's directory of accounts (one more application and the `dashboard` group; nothing about
+the Assistant is changed), stores that registration's secret where only the dashboard can read it, offers to switch
+on automatic deployment, and deploys. The very first deployment requests the certificate and prints one DNS record
+to add; it stops there until the record exists. A deployment never overwrites the figures already in the bucket.
+
+Run it again only if the sign-in settings change. Everything else is applied by `bash aws/deploy.sh`, by hand or
+automatically.
+
+### Automatic deployment
+
+With it switched on, every change pushed to the repository's `main` branch is tested and then applied by GitHub
+(`.github/workflows/deploy-aws.yml`); nobody types commands. `admin_setup.sh` asks whether to switch it on and, if
+so, prints one value to paste into GitHub once (the repository variable `AWS_DEPLOY_ROLE_ARN`).
+
+What it is allowed to do is written in `aws/ci-role.yaml`:
+
+- only runs of this repository's `main` branch can use it; forks and pull requests cannot, and no key or password
+  is stored anywhere (GitHub proves where the run comes from each time);
+- it can change the dashboard's own resources, in the dashboard's region only;
+- in the Assistant's directory it can only look up ids: it cannot touch accounts, groups or registrations, and it
+  cannot read any secret;
+- the roles of the dashboard are capped by a fixed policy, so a deployment can never give the dashboard more access
+  than it has today;
+- it cannot change itself or that cap.
+
+Worth knowing before switching it on: whoever can push to `main` can change what the dashboard does, including the
+code that reads the uploaded reports, so the GitHub account needs two-step sign-in and the list of people who can
+push should stay short. The repository is public, so are the logs of each run; addresses and the account number are
+masked in them. `aws cloudformation delete-stack --stack-name helixona-dashboard-ci` switches it off.
 
 ### Switching the Monday e-mail over
 
@@ -143,7 +168,7 @@ The job records each week it has sent, so a second run for the same week does no
 ## Cost
 
 Roughly 35 USD a month: the load balancer and its two public addresses (about 25), the firewall (about 8), and
-cents for the functions, storage, session table and e-mail at this volume.
+cents for the functions, storage, session table, the stored secret and e-mail at this volume.
 
 ## Security choices, in short
 
@@ -182,15 +207,16 @@ python3 -m unittest discover -s aws/tests -v
   refresh, worklist download, automatic sign-out after inactivity;
 - the real 29 Nov 2026 exports, run privately through the pipeline, reproduce the published `data.js`
   cell for cell;
-- every call to the directory is checked against AWS's own definition of the service; `template.yaml` passes
-  `cfn-lint`; `deploy.sh` and `add_user.sh` were rehearsed against the simulator.
+- every call to the directory is checked against AWS's own definition of the service; `template.yaml` and
+  `ci-role.yaml` pass `cfn-lint`; `admin_setup.sh`, `deploy.sh` and `add_user.sh` were rehearsed against the simulator.
 
 On the real account, checked from outside: the address, certificate and load balancer answer, and nothing is served
 without signing in.
 
 Not yet confirmed on the real account: a complete sign-in against the real directory (the stand-in follows the
-Assistant's working code, but it is a stand-in), the firewall and session table as created by the template, and
-real SES sending from the function's role. Expect to fix small things when these first run for real.
+Assistant's working code, but it is a stand-in), the firewall and session table as created by the template, real
+SES sending from the function's role, and automatic deployment (its permissions are written to be just enough, so
+the first runs may show one that is missing). Expect to fix small things when these first run for real.
 
 ## Not in this stage
 

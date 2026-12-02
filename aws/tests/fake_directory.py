@@ -12,7 +12,7 @@ from botocore.validate import ParamValidator
 MODEL = botocore.session.get_session().get_service_model("cognito-idp")
 NAMES = {"initiate_auth": "InitiateAuth", "respond_to_auth_challenge": "RespondToAuthChallenge", "associate_software_token": "AssociateSoftwareToken",
          "verify_software_token": "VerifySoftwareToken", "forgot_password": "ForgotPassword", "confirm_forgot_password": "ConfirmForgotPassword",
-         "describe_user_pool_client": "DescribeUserPoolClient", "admin_get_user": "AdminGetUser", "admin_list_groups_for_user": "AdminListGroupsForUser"}
+         "admin_get_user": "AdminGetUser", "admin_list_groups_for_user": "AdminListGroupsForUser"}
 POOL, CLIENT, SECRET = "us-east-1_TESTPOOL1", "testclient123", "test-secret-value"
 CODE = "123456"          # what every made-up authenticator shows
 
@@ -104,10 +104,6 @@ class Directory:
         self.users[kw["Username"]]["password"] = kw["Password"]; self.reset_codes.pop(kw["Username"]); return {}
 
     # ---- the calls that need the function's own permissions ----
-    def describe_user_pool_client(self, **kw):
-        self._check("describe_user_pool_client", kw); assert kw == {"UserPoolId": POOL, "ClientId": CLIENT}
-        return {"UserPoolClient": {"ClientId": CLIENT, "ClientSecret": SECRET}}
-
     def _by_sub(self, username):
         for email, u in self.users.items():
             if u["sub"] == username or email == username: return u

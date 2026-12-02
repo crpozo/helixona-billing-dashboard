@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Creates or updates the Helixona dashboard in the AWS account you are signed in to.
-# Run it from AWS CloudShell (or any shell with the AWS CLI, python3 and zip) at the top of this repository:
+#
+# The very first time, and whenever the sign-in settings change, an administrator runs  bash aws/admin_setup.sh
+# (it registers the dashboard with the directory of accounts and then calls this script). After that this script is
+# enough, and with automatic deployment switched on GitHub runs it by itself on every change.
 #
 #     cp aws/config.example.env aws/config.env      # once, then fill it in
 #     bash aws/deploy.sh
@@ -48,10 +51,9 @@ if ! aws sesv2 get-email-identity --region "${SES_REGION:-$REGION}" --email-iden
 fi
 
 # ---- who signs in: one Helixona account for everything ----
-# People use the account they already have for the Helixona AI Assistant (ai.helixona.com): same e-mail, same
-# password, same authenticator app, managed in the Assistant's Administration page. The dashboard shows its own
-# sign-in screen (same look as the Assistant's) and checks the account against that directory. Only members of
-# the groups in ALLOWED_GROUPS may open the dashboard.
+# People use the account they already have for the Helixona AI Assistant (ai.helixona.com). The dashboard shows its
+# own sign-in screen and checks the account against that directory. This script only LOOKS UP where things are; the
+# dashboard's registration in the directory and its secret are created once by an administrator (aws/admin_setup.sh).
 POOL_NAME=${SHARED_POOL_NAME:-helixona-prod-users}
 POOL_REGION=${SHARED_POOL_REGION:-us-east-1}
 GROUPS_ALLOWED=${ALLOWED_GROUPS-dashboard}
@@ -63,8 +65,17 @@ if [ -z "$S_POOL" ] || [ "$S_POOL" = "None" ]; then
   cog list-user-pools --max-results 60 --query 'UserPools[].Name' --output text
   exit 1
 fi
+S_CLIENT=$(cog list-user-pool-clients --user-pool-id "$S_POOL" --max-results 60 --query "UserPoolClients[?ClientName=='$STACK'].ClientId | [0]" --output text)
+SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "$STACK/sign-in" --query ARN --output text 2>/dev/null || true)
+if [ -z "$S_CLIENT" ] || [ "$S_CLIENT" = "None" ] || [ -z "$SECRET_ARN" ] || [ "$SECRET_ARN" = "None" ]; then
+  echo "The dashboard is not registered with the directory of accounts yet. Nothing was changed."
+  echo "An administrator of the AWS account does that once with:   bash aws/admin_setup.sh"
+  exit 1
+fi
+# If the cap on the dashboard's roles exists (it comes with automatic deployment), every role gets it.
+BOUNDARY="arn:aws:iam::$ACCOUNT:policy/$STACK-boundary"
+aws iam get-policy --policy-arn "$BOUNDARY" >/dev/null 2>&1 || BOUNDARY=""
 echo "   Sign-in: the Helixona AI Assistant accounts (directory \"$POOL_NAME\", $POOL_REGION)."
-echo "   The dashboard is registered there as one more application; nothing about the Assistant itself is changed."
 [ -z "$GROUPS_ALLOWED" ] && echo "   Everyone with an account may open the dashboard." || echo "   Only members of these groups may open the dashboard: $GROUPS_ALLOWED"
 
 if [ "${YES:-}" != "1" ]; then
@@ -72,32 +83,6 @@ if [ "${YES:-}" != "1" ]; then
   read -r -p "Create or update the dashboard \"$STACK\" at $DOMAIN in this account? [y/N] " OK
   [[ "$OK" =~ ^[Yy] ]] || { echo "Stopped. Nothing was created."; exit 0; }
 fi
-
-# The dashboard's registration in the directory: password sign-in through the dashboard's own server, nothing else.
-# (Written as one JSON request; the same settings are applied on every run, so an older registration is brought up to date.)
-S_CLIENT=$(cog list-user-pool-clients --user-pool-id "$S_POOL" --max-results 60 --query "UserPoolClients[?ClientName=='$STACK'].ClientId | [0]" --output text)
-registration() {      # $1 = the existing registration's id, or nothing to describe a new one
-  python3 - "$S_POOL" "$STACK" "${1:-}" <<'PY'
-import json, sys
-pool, name, client = sys.argv[1:4]
-r = {"UserPoolId": pool, "ClientName": name, "ExplicitAuthFlows": ["ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"],
-     "AllowedOAuthFlowsUserPoolClient": False, "SupportedIdentityProviders": ["COGNITO"], "PreventUserExistenceErrors": "ENABLED", "EnableTokenRevocation": True,
-     "AccessTokenValidity": 15, "IdTokenValidity": 15, "RefreshTokenValidity": 1, "TokenValidityUnits": {"AccessToken": "minutes", "IdToken": "minutes", "RefreshToken": "hours"}}
-r.update({"ClientId": client} if client else {"GenerateSecret": True})
-print(json.dumps(r))
-PY
-}
-if [ -z "$S_CLIENT" ] || [ "$S_CLIENT" = "None" ]; then
-  S_CLIENT=$(cog create-user-pool-client --cli-input-json "$(registration)" --query UserPoolClient.ClientId --output text)
-  echo "   registered the dashboard with the directory"
-else
-  cog update-user-pool-client --cli-input-json "$(registration "$S_CLIENT")" >/dev/null
-fi
-for g in $(tr ',' ' ' <<<"$GROUPS_ALLOWED"); do
-  cog get-group --user-pool-id "$S_POOL" --group-name "$g" >/dev/null 2>&1 || {
-    cog create-group --user-pool-id "$S_POOL" --group-name "$g" --description "May open the Helixona company overview dashboard" >/dev/null
-    echo "   created the group \"$g\" in the directory"; }
-done
 
 # ---- 1. certificate for the address ----
 CERT=${CERTIFICATE_ARN:-}
@@ -170,7 +155,8 @@ if ! aws cloudformation deploy --stack-name "$STACK" --template-file aws/templat
   --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
   --parameter-overrides \
     "DomainName=$DOMAIN" "CertificateArn=$CERT" "VpcId=$VPC" "SubnetIds=$SUBNETS" \
-    "AuthPoolId=$S_POOL" "AuthPoolRegion=$POOL_REGION" "AuthClientId=$S_CLIENT" "AllowedGroups=$GROUPS_ALLOWED" \
+    "AuthPoolId=$S_POOL" "AuthPoolRegion=$POOL_REGION" "AuthClientId=$S_CLIENT" "SignInSecretArn=$SECRET_ARN" "AllowedGroups=$GROUPS_ALLOWED" \
+    "PermissionsBoundaryArn=$BOUNDARY" \
     "SessionSeconds=${SESSION_SECONDS:-28800}" "SessionIdleSeconds=${SESSION_IDLE_SECONDS:-900}" "AllowedCidr=${ALLOWED_CIDR:-0.0.0.0/0}" \
     "ArtifactBucket=$ART" "SiteCodeKey=$SITE_KEY" "PipelineCodeKey=$PIPE_KEY" \
     "SesFrom=$SES_FROM" "SesRegion=${SES_REGION:-}" "ReportTo=${REPORT_TO:-}" "AlertTo=${ALERT_TO:-}" \
