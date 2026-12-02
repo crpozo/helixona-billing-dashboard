@@ -1,0 +1,56 @@
+# Checks every change and, once the one-time setup in aws/README.md ("Automatic deployment") has been done,
+# applies it to the dashboard in Helixona's AWS account. Nothing is deployed from pull requests or other branches.
+name: Dashboard on AWS
+
+on:
+  push:
+    branches: [main]
+    paths: ['aws/**', 'scripts/**', 'index.html', 'logo-on-*.png', '.github/workflows/deploy-aws.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-aws
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --quiet "moto[server]" openpyxl boto3 cfn-lint
+      - run: cfn-lint aws/template.yaml aws/ci-role.yaml -r us-west-2
+      - run: python -m unittest discover -s aws/tests 2>&1 | grep -v '^{' | tail -15
+
+  deploy:
+    name: Deploy
+    needs: check
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write       # lets this run prove to AWS that it comes from this repository's main branch
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-west-2
+          mask-aws-account-id: true
+      - name: Settings kept in the AWS account
+        run: |
+          aws ssm get-parameter --name /helixona-dashboard/config --query Parameter.Value --output text > aws/config.env
+          # this log is public: keep addresses and the account number out of it
+          grep -E '^(SES_FROM|ALERT_TO|REPORT_TO|EXPECTED_ACCOUNT)=' aws/config.env | cut -d= -f2- | tr ',' '\n' | tr -d '" ' | grep . | while read -r v; do echo "::add-mask::$v"; done
+      - name: Deploy
+        run: YES=1 bash aws/deploy.sh 2>&1 | tee deploy.log
+      - name: What happened
+        if: always()
+        run: |
+          { echo '### Deploy'; echo '```'; tail -25 deploy.log 2>/dev/null | sed -E 's/[0-9]{12}/************/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
