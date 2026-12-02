@@ -119,7 +119,7 @@ say "Packaging the code"
 rm -rf build && mkdir -p build/site build/pipeline/scripts
 cp aws/site/handler.py aws/site/auth.py build/site/
 cp aws/pipeline/handler.py build/pipeline/
-cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
+cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/build_tracker.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
 # (--no-warn-conflicts: these packages go into the function's folder, not into this machine's Python)
 python3 -m pip install --quiet --upgrade --no-warn-conflicts --disable-pip-version-check --target build/pipeline -r aws/pipeline/requirements.txt
 find build -name '__pycache__' -type d -prune -exec rm -rf {} +
@@ -177,7 +177,7 @@ for f in index.html logo-on-dark.png logo-on-light.png; do aws s3 cp --quiet "$f
 aws s3 cp --quiet aws/upload.html "s3://$BUCKET/site/upload.html"
 aws s3 cp --quiet --recursive aws/public "s3://$BUCKET/site/public"      # the sign-in screen, its fonts and the QR-code script
 aws s3 cp --quiet logo-on-dark.png "s3://$BUCKET/site/public/logo.png"
-for f in data.js checks.js finance.js; do
+for f in data.js checks.js finance.js inquiries.js; do
   [ -f "$f" ] || continue
   if aws s3api head-object --bucket "$BUCKET" --key "site/$f" >/dev/null 2>&1; then echo "   $f: kept the one already in the bucket"
   else aws s3 cp --quiet "$f" "s3://$BUCKET/site/$f"; echo "   $f: seeded from the repository"; fi

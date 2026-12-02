@@ -70,12 +70,12 @@ th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute
     <button type="button" id="again">Check again</button>
   </section>
 
-  <div class="note"><strong>Which reports.</strong> 361.05 Financial Analysis at Claim Level – Detail · 31.01 Aging Summary Analysis Report · 13.07 Visit Counts · 36.22 Claim Level Denials. Export all four on the same day so every section shows the same date. These files contain patient information: upload them here, do not send them by e-mail or chat.</div>
+  <div class="note"><strong>Which reports.</strong> 361.05 Financial Analysis at Claim Level – Detail · 31.01 Aging Summary Analysis Report · 13.07 Visit Counts · 36.22 Claim Level Denials. Export all four on the same day so every section shows the same date. The admissions tracker workbook (the patient advisor’s) can be dropped here too; it fills the Marketing tab. These files contain patient information: upload them here, do not send them by e-mail or chat.</div>
 </main>
 <script>
 (function(){
   var drop=document.getElementById('drop'), pick=document.getElementById('pick'), list=document.getElementById('list');
-  var KIND=[['claims','eCW 361.05 · claims'],['aging','eCW 31.01 · aging'],['visits','eCW 13.07 · visit counts'],['denials','eCW 36.22 · denials'],['checks','Insurance checks'],['bank','Bank statements']];
+  var KIND=[['claims','eCW 361.05 · claims'],['aging','eCW 31.01 · aging'],['visits','eCW 13.07 · visit counts'],['denials','eCW 36.22 · denials'],['tracker','Admissions tracker · inquiries'],['checks','Insurance checks'],['bank','Bank statements']];
   function line(name){ var li=document.createElement('li'), a=document.createElement('span'), b=document.createElement('span'); a.textContent=name; b.textContent='Uploading…'; b.className='wait'; li.append(a,b); list.prepend(li); return b; }
   function send(file){ var st=line(file.name);
     return fetch('/api/upload-url?name='+encodeURIComponent(file.name),{credentials:'same-origin'}).then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||'The upload could not start.'); return j; }); })

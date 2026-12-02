@@ -7,7 +7,7 @@ What starts it
 
 Where things live in the bucket
   inbox/            files just uploaded, waiting to be read
-  current/          the latest accepted file of each kind (claims.xlsx, visits.xlsx, aging.xlsx, denials.xlsx)
+  current/          the latest accepted file of each kind (claims.xlsx, visits.xlsx, aging.xlsx, denials.xlsx, tracker.xlsx)
   archive/<kind>/   every file that was accepted, by date
   pending/          files that are recognised but not processed yet (bank statements, QuickBooks)
   rejected/         files that could not be recognised
@@ -33,7 +33,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = "locks/pipeline"
 REPORT_KINDS = ("claims", "aging", "visits", "denials")     # the four eCW reports build_data.py understands
 LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "denials": "eCW 36.22 denials",
-         "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss"}
+         "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss",
+         "tracker": "the admissions tracker"}
 
 
 def local_now():
@@ -116,6 +117,9 @@ def classify(path):
         try:
             import openpyxl
             wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            if "Patient Info" in wb.sheetnames:       # the admissions tracker keeps its rows on this sheet, behind a summary sheet
+                head = {str(c).strip() for c in next(wb["Patient Info"].iter_rows(values_only=True), ()) if c is not None}
+                if {"Inquiry Received", "Qualification"} <= head: wb.close(); return "tracker"
             seen, first = set(), []
             for i, row in enumerate(wb.worksheets[0].iter_rows(values_only=True)):
                 if i >= 15: break
@@ -159,7 +163,8 @@ def refresh(event):
     have_checks = fetch("site/checks.js", os.path.join(WORK, "checks.js"))
     changed = set()
 
-    data_js = os.path.join(WORK, "data.js"); checks_js = os.path.join(WORK, "checks.js")
+    data_js = os.path.join(WORK, "data.js"); checks_js = os.path.join(WORK, "checks.js"); inquiries_js = os.path.join(WORK, "inquiries.js")
+    have_inquiries = fetch("site/inquiries.js", inquiries_js)
 
     def build(js, var, *args):
         """Runs a build script over js. If the script fails or writes something unreadable, js is put back as it was."""
@@ -185,7 +190,7 @@ def refresh(event):
             except ClientError: by = ""
             info = {"file": re.sub(r"^\d{8}T\d{6}_", "", name), "received": o["LastModified"].astimezone(now.tzinfo).strftime("%Y-%m-%d %H:%M"), "by": by}
             batch.append((o["Key"], name, kind, info))
-            if kind in REPORT_KINDS or kind == "checks": newest[kind] = (path, info)     # the latest file of each kind wins
+            if kind in REPORT_KINDS or kind in ("checks", "tracker"): newest[kind] = (path, info)     # the latest file of each kind wins
 
         for k in REPORT_KINDS:      # the claim report first: the other three are added on top of it
             if k not in newest: continue
@@ -211,10 +216,20 @@ def refresh(event):
                 print("NOT READ checks", e)
                 failed.add("checks"); messages.append(f"{info['file']}: recognised as the {LABEL['checks']} but it could not be read. The checks on the dashboard were not changed.")
 
+        if "tracker" in newest:
+            path, info = newest["tracker"]
+            try:
+                build(inquiries_js, "window.INQUIRIES_DATA", os.path.join(SCRIPTS, "build_tracker.py"), path, "--as-of", info["received"][:10])
+                changed.add("tracker"); sources["tracker"] = info
+                S3.upload_file(path, BUCKET, "current/tracker.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
+            except Exception as e:
+                print("NOT READ tracker", e)
+                failed.add("tracker"); messages.append(f"{info['file']}: recognised as {LABEL['tracker']} but it could not be read. The Marketing tab keeps the previous figures.")
+
         for key, name, kind, info in batch:     # every file leaves the inbox, whatever happened to it
             if kind in failed:
                 dest = f"rejected/{name}"
-            elif kind in REPORT_KINDS or kind == "checks":
+            elif kind in REPORT_KINDS or kind in ("checks", "tracker"):
                 dest = f"archive/{kind}/{name}"
             elif kind in ("bank_statement", "quickbooks_pl"):
                 dest = f"pending/{kind}/{name}"; sources[kind] = {**info, "note": "received, not read automatically yet"}
@@ -238,6 +253,7 @@ def refresh(event):
     js = {"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"}
     if "data" in changed: S3.upload_file(data_js, BUCKET, "site/data.js", ExtraArgs=js)
     if "checks" in changed: S3.upload_file(checks_js, BUCKET, "site/checks.js", ExtraArgs=js)
+    if "tracker" in changed: S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs=js)
 
     if changed & {"claims", "visits"}:      # the patient-level worklist, for signed-in users only
         claims = os.path.join(WORK, "claims.xlsx"); visits = os.path.join(WORK, "visits.xlsx")
@@ -255,6 +271,8 @@ def refresh(event):
         D = load_js(data_js, "window.BILLING_DATA")
         dates = {"claims": D.get("asOf"), "aging": (D.get("aging") or {}).get("asOf"), "visits": (D.get("visits") or {}).get("asOf"),
                  "denials": (D.get("denials") or {}).get("asOf"), "bank": (D.get("bank") or {}).get("lastDate")}
+    if have_inquiries or "tracker" in changed:
+        dates["tracker"] = (load_js(inquiries_js, "window.INQUIRIES_DATA") or {}).get("asOf")
     if have_checks:
         dates["checks"] = (load_js(checks_js, "window.CHECKS_DATA").get("reconciledAt") or "")[:10]
     status = {"refreshedAt": now.strftime("%Y-%m-%d %H:%M"), "timezone": TZ_NAME, "changed": sorted(changed), "dataThrough": dates,

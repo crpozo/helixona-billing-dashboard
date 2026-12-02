@@ -85,3 +85,30 @@ def not_a_report(path):
 def broken_claims(path):
     """Looks like the claim report from its headings, but the rows cannot be read."""
     _save(path, CLAIM_HEAD, [["Sample Clinic", "CHK : Check Out", patient(1), "Sample Blue Plan", datetime.datetime(2026, 11, 2), "not a date"] + ["x"] * 27])
+
+
+TRACKER_HEAD = ["Inquiry Received", "Rie's Notes", "Qualification", "Driver Contract Sent", "Driver Contract Received", "EOC Requested", "EOC Receiv ed",
+                "NPP Sent", "NPP Complete", "Consent Form Sent", "Consent Form Received", "Scheduling Complete", "First App't Date", "Screening",
+                "Admiss Team Notes", "Notify Pt", "Priority", "Conditions", "First Name", "Last Name", "Age", "Phone Number", "Email", "City", "County",
+                "Level", "Insurance", "RH PT", "Referral", "How did they hear about us?", "Notes"]
+
+
+def tracker(path, n=90, seed=5):
+    """The admissions tracker: a summary sheet first, the rows on "Patient Info". Every row carries a made-up name, phone,
+    e-mail and note, so a test can prove that none of them comes out the other side."""
+    rnd = random.Random(seed); wb = openpyxl.Workbook(); wb.active.title = "Summary"; wb.active.append(["Count of Inquiry Received", "Column Labels"])
+    ws = wb.create_sheet("Patient Info"); ws.append(TRACKER_HEAD)
+    stages = ["Approved", "Rejected", "Abandoned", "Paused- Pt Requested", "Review Committee"]; sources = ["Friend", "Family", "Google", "Medical Personnel / Facility", None]
+    truth = {"n": n, "approved": 0, "first": 0, "private": []}
+    for i in range(n):
+        d = datetime.datetime(2026, 1 + i % 11, 1 + i % 27); stage = stages[i % len(stages)]; ok = stage == "Approved"
+        first = d + datetime.timedelta(days=40 + i % 30) if ok and i % 10 else None
+        name, last, phone, mail, note = f"Firstname{i}", f"Lastname{i}", f"949-555-{1000 + i}", f"person{i}@private.example", f"private note about person {i}"
+        truth["approved"] += ok; truth["first"] += first is not None; truth["private"] += [name, last, phone, mail, note]
+        ws.append([d, note, stage, None, None, None, None, d + datetime.timedelta(days=5) if i % 2 else None, d + datetime.timedelta(days=9) if i % 4 == 1 else None,
+                   "3.15.26" if i % 9 == 0 else None, None, first and first - datetime.timedelta(days=10), first, None, note, note, rnd.choice(["Mid", "low", "High", None]),
+                   "condition text", name, last, 30 + i % 40, phone, mail, "Irvine", rnd.choice(["Orange", "orange", "Los Angeles", "Utah", None]), rnd.choice([1, 2, 3, None]),
+                   rnd.choice(["Anthem", "Blue Shield-Gold", "HMO- Cash", "Medicare w/ BS PPO", None]), rnd.choice(["Yes", "No", None]), name + " referred", sources[i % len(sources)], note])
+    ws.append([datetime.datetime(2016, 11, 13), None, "Rejected"] + [None] * 28); truth["n"] += 1      # a typing slip in the year
+    wb.create_sheet("Key"); wb.create_sheet("DATA"); wb.save(path)
+    return truth

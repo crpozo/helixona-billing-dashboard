@@ -46,6 +46,19 @@ an upload page where staff drop the eCW exports (the figures refresh on their ow
 above), and the Monday e-mail sent by a schedule. It is tested locally and **not deployed yet**. How it works, what
 is needed first and the three commands to deploy it are in [aws/README.md](aws/README.md).
 
+## Inquiries (admissions tracker)
+
+The Marketing / Inquiries tab is fed by the admissions tracker, the workbook the patient advisor keeps (one row per
+inquiry on the sheet "Patient Info"). `scripts/build_tracker.py` turns it into `inquiries.js`:
+
+```bash
+python3 scripts/build_tracker.py "MF Patient Tracker.xlsx" --out inquiries.js
+```
+
+The workbook holds names, phones, e-mails and notes. None of that leaves the script: `inquiries.js` carries counts
+only (by month, by outcome, by referral source, by step reached). The copy of `inquiries.js` in this repository is
+empty on purpose; the real one lives only on the private site, where the tracker is dropped on the upload page.
+
 ## Insurance checks (SharePoint scans)
 
 `checks.js` holds aggregated figures from the insurance-check reconciliation feed (the
@@ -82,7 +95,7 @@ The page is one file (`index.html`) organised in tabs; every card can be collaps
 | Billing | Key figures, where the open balance stands (funnel by payer response and by eCW status code), unlocked and unbilled claims, billed vs. collected, payers, every service with its no-charge count, aging, denials | eCW 361.05, 31.01, 36.22 |
 | Appointments | Scheduled, attended, billed and waiting to be billed by visit type, with a filter by kind (IV infusions, EBOO, new patient exams...); new patient exams by coverage; volume by month | eCW 13.07 and 361.05 |
 | Finance | Income, money out and net by month, quarter or year with change vs. previous period and vs. last year; year to date; bank deposits and reconciliation; QuickBooks profit and loss | bank statements, `checks.js`, `finance.js` (QuickBooks, not loaded yet) |
-| Marketing / Inquiries | Structure only: no data source is connected | to confirm |
+| Marketing / Inquiries | Inquiries by month and outcome, steps completed up to the first appointment, referral sources with their approval rate, and who is asking (insurance, county, level, priority); advertising return is not connected | admissions tracker |
 | New patients & 9-month program | Progress of patients through the Assessment & Plan steps; program approval and sign-up are not in eCW | eCW 13.07 and 361.05 |
 
 ### QuickBooks profit and loss (`finance.js`)

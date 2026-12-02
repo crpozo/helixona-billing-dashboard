@@ -417,6 +417,26 @@ class PipelineTests(Base):
         self.assertEqual(set(out["changed"]), {"data", "denials"})
         self.assertEqual(len(out["messages"]), 1)
 
+    def test_the_admissions_tracker_fills_the_marketing_tab_with_counts_only(self):
+        truth = fixtures.tracker(os.path.join(self.files, "t.xlsx"))
+        self.drop(os.path.join(self.files, "t.xlsx"), "MF Patient Tracker.xlsx", by="marie@example.com")
+        before = self.read("site/data.js")
+        out = self.pipe.handler(self.upload_event())["refresh"]
+        self.assertEqual((out["changed"], out["messages"]), (["tracker"], []))
+        raw = self.read("site/inquiries.js").decode(); Q = js(raw, "window.INQUIRIES_DATA")
+        self.assertEqual((Q["inquiries"], Q["outcomeTotal"]["Approved"]), (truth["n"], truth["approved"]))
+        self.assertEqual(next(s["count"] for s in Q["steps"] if s["key"] == "first_appt"), truth["first"])
+        self.assertEqual(Q["quality"]["inquiryDateToCheck"], 1)
+        self.assertEqual(sum(c[3] for c in Q["cells"]["source"]), truth["n"])
+        self.assertEqual(Q["by"]["county"]["Orange"], {k: v for k, v in Q["by"]["county"]["Orange"].items()})       # "orange" and "Orange" are one county
+        self.assertNotIn("orange", Q["by"]["county"])
+        for private in truth["private"]: self.assertNotIn(private, raw)             # no name, phone, e-mail or note leaves the workbook
+        self.assertNotIn("@private.example", raw); self.assertNotIn("949-555", raw)
+        self.assertEqual(self.read("site/data.js"), before)                           # billing figures untouched
+        self.assertIn("current/tracker.xlsx", self.keys("current/")); self.assertEqual(len(self.keys("archive/tracker/")), 1)
+        st = json.loads(self.read("status.json"))
+        self.assertEqual((st["sources"]["tracker"]["by"], st["dataThrough"]["tracker"]), ("marie@example.com", st["sources"]["tracker"]["received"][:10]))
+
     def test_only_one_run_at_a_time(self):
         self.s3.put_object(Bucket=BUCKET, Key="locks/pipeline", Body=b"busy")
         out = self.pipe.handler({"mode": "refresh"})

@@ -309,6 +309,8 @@ button.ghost.gold:hover{background:#dcc48f}
 .segx{display:inline-flex;border:1px solid var(--axis);border-radius:999px;overflow:hidden}
 .segx button{font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:5px 12px;border:0;background:transparent;color:var(--ink-2);cursor:pointer;white-space:nowrap}
 .segx button.on{background:var(--black);color:#fff}
+.segx{flex-wrap:wrap;max-width:100%}
+@media (max-width:640px){ .segx{border-radius:14px} }
 .ctl-row{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center}
 .ctl-row select{font:inherit;font-size:14px;padding:8px 30px 8px 12px;border-radius:10px;border:1px solid var(--axis);background:var(--surface);color:var(--ink)}
 /* ---- open balance funnel ---- */
@@ -431,35 +433,45 @@ button.ghost.gold:hover{background:#dcc48f}
   </section>
 
   <!-- ===== Marketing / inquiries tab ===== -->
-  <section class="card section" data-basis="none" data-tab="marketing">
+  <section class="grid kpis" id="kpisMkt" aria-label="Inquiries: key figures" data-tab="marketing"></section>
+  <section class="card section" id="mktSection" data-basis="none" data-tab="marketing">
     <div class="card-head">
-      <div><div class="eyebrow" style="color:var(--gold-2)">Marketing</div><h2>Inquiries</h2><p class="hint">How many people asked about becoming a patient and where each one stands, month by month.</p></div>
-      <div class="legend"><span class="pill todo">Not connected yet</span></div>
+      <div><div class="eyebrow" style="color:var(--gold-2)">Marketing</div><h2>Inquiries</h2><p class="hint" id="mktHint">How many people asked about becoming a patient and where each one stands, month by month.</p></div>
+      <div class="legend ctl-row"><label style="display:flex;gap:8px;align-items:center;font-size:13px" id="mktPeriodWrap" hidden>Inquiries received <select id="mktPeriod" aria-label="Period of the inquiries"></select></label><span class="pill todo" id="mktPill">Not connected yet</span></div>
     </div>
-    <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Stage</th><th>What it counts</th><th class="n">This month</th><th class="n">Last month</th></tr></thead><tbody>
-      <tr><td>Leads received</td><td>Every new inquiry</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Waiting for response</td><td>Inquiry received, nobody has answered yet</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Pending information</td><td>Waiting on the patient for forms or records</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Interview scheduled</td><td>Advisor call on the calendar</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Waiting for admission review</td><td>Interview done, decision pending</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Accepted</td><td>Approved to start the Assessment &amp; Plan period</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Waitlisted</td><td>Approved, no opening yet</td><td class="n">–</td><td class="n">–</td></tr>
-      <tr><td>Denied</td><td>Not a fit, with the reason</td><td class="n">–</td><td class="n">–</td></tr>
-    </tbody></table></div>
-    <div class="todo-note"><strong>No data source is connected for this tab.</strong> None of the reports loaded today (eCW, bank, SharePoint checks) carries inquiries. Tell us where inquiries are tracked now, for example the website form, a spreadsheet or the advisor’s list, and this table fills in by month with the filter by status.</div>
+    <div id="mktMonths" style="margin-top:12px"></div>
+    <div class="todo-note" id="mktNote"><strong>No data is loaded for this tab yet.</strong> It fills in from the admissions tracker (the workbook the patient advisor keeps): inquiries by month, where each one stands, how they heard about Helixona and the steps up to the first appointment. Only counts are shown, never names.</div>
   </section>
   <section class="grid two section" data-tab="marketing">
-    <div class="card">
-      <div class="card-head"><div><h2>Referral source</h2><p class="hint">Where new inquiries heard about Helixona, with the month-over-month trend.</p></div><div class="legend"><span class="pill todo">Not connected yet</span></div></div>
-      <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Source</th><th class="n">This month</th><th class="n">Trend</th></tr></thead><tbody>
-        <tr><td>Google</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Patient referral</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Physician referral</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Yelp</td><td class="n">–</td><td class="n">–</td></tr><tr><td>Word of mouth</td><td class="n">–</td><td class="n">–</td></tr>
-      </tbody></table></div>
-      <div class="todo-note">Needs the “How did you hear about us?” answer on each inquiry.</div>
+    <div class="card" data-basis="none">
+      <div class="card-head"><div><h2>Where each inquiry stands</h2><p class="hint">The “Qualification” the advisor marked on each inquiry.</p></div></div>
+      <div id="mktOutcomes" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
     </div>
-    <div class="card">
+    <div class="card" data-basis="none">
+      <div class="card-head"><div><h2>Steps completed</h2><p class="hint" id="mktStepsHint">How many inquiries reached each step, in the tracker’s own words.</p></div></div>
+      <div id="mktSteps" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
+    </div>
+  </section>
+  <section class="grid two section" data-tab="marketing">
+    <div class="card" data-basis="none">
+      <div class="card-head"><div><h2>Referral source</h2><p class="hint">How they heard about Helixona, and how many from each source were approved.</p></div></div>
+      <div id="mktSources" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
+    </div>
+    <div class="card" data-basis="none">
       <div class="card-head"><div><h2>Advertising return</h2><p class="hint">What each channel costs against the patients it brings.</p></div><div class="legend"><span class="pill todo">Not connected yet</span></div></div>
-      <div class="todo-note" style="margin-top:12px">Needs two things: monthly advertising spend by channel, which QuickBooks can provide, and Google Analytics access for website visits and form completions.</div>
+      <div class="todo-note" style="margin-top:12px">Needs two things: monthly advertising spend by channel, which QuickBooks can provide, and Google Analytics access for website visits and form completions. The patients each source brings are in the table on the left.</div>
     </div>
+  </section>
+  <section class="card section" id="mktWhoSection" data-basis="none" data-tab="marketing">
+    <div class="card-head">
+      <div><h2>Who is asking</h2><p class="hint">The same inquiries split by what the tracker records about each one, with the outcome.</p></div>
+      <div class="legend"><span class="segx" id="mktWhoBy" role="group" aria-label="Split by"><button type="button" data-v="insurance" class="on">Insurance</button><button type="button" data-v="county">County</button><button type="button" data-v="level">Level</button><button type="button" data-v="priority">Priority</button><button type="button" data-v="rh">RH PT</button></span></div>
+    </div>
+    <div id="mktWho" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
+  </section>
+  <section class="card section" id="mktFirstSection" data-basis="none" data-tab="marketing">
+    <div class="card-head"><div><h2>First appointments by month</h2><p class="hint">By the date of the first appointment, whenever the inquiry came in. This is the number of new patients admissions actually seated each month.</p></div></div>
+    <div id="mktFirst" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
   </section>
 
   <p class="hint" style="margin:0 0 10px" data-tab="billing">Click any figure to see how it is built and why it differs from the others.</p>
@@ -734,6 +746,8 @@ button.ghost.gold:hover{background:#dcc48f}
 
 <script src="data.js"></script>
 <script src="checks.js"></script>
+<script src="finance.js"></script>
+<script src="inquiries.js"></script>
 <script>
 (function(){
   const D = window.BILLING_DATA;
@@ -1139,7 +1153,7 @@ button.ghost.gold:hover{background:#dcc48f}
     const srows=[...gs.entries()].map(([i,rs])=>({name:D.dims.status[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
     renderModalities(rows);
     renderBank();
-    renderFunnel(rows); renderAppointments(rows); renderFinance(cashTile); renderJourney(rows);
+    renderFunnel(rows); renderAppointments(rows); renderFinance(cashTile); renderJourney(rows); renderInquiries();
     table(el('statuses'), [{label:'Status code',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Contractual',num:1,render:r=>fmt.usd(r.t.contractual)},{label:'Write-offs',num:1,render:r=>fmt.usd(r.t.writeoff)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Net A/R change',num:1,render:r=>fmt.usd(r.t.arChange)}], srows);
   }
 
@@ -1834,6 +1848,77 @@ button.ghost.gold:hover{background:#dcc48f}
   }
   const m5=m=>m.slice(4);
 
+  // ---------- Marketing / inquiries (admissions tracker; counts only) ----------
+  const IQ = window.INQUIRIES_DATA || null;
+  let mktBy='insurance';
+  function renderInquiries(){
+    if(!IQ) return;
+    const sel=el('mktPeriod'); const all=IQ.months;
+    if(!sel.options.length){ const years=[...new Set(all.map(m=>m.slice(0,4)))];
+      [['all','All dates'],['3','Last 3 months'],['6','Last 6 months'],['12','Last 12 months'],...years.map(y=>['y'+y,'Year '+y])].forEach(([v,t])=>sel.append(h('option',{value:v,text:t})));
+      sel.onchange=renderInquiries; el('mktPeriodWrap').hidden=false; }
+    const p=sel.value||'all'; const full=p==='all';
+    const months=full?all:p[0]==='y'?all.filter(m=>m.startsWith(p.slice(1))):all.slice(-(+p));
+    const inP=new Set(full?[...all,'unknown']:months);
+    const O=IQ.outcomes, sum=o=>Object.values(o||{}).reduce((a,b)=>a+b,0);
+    const cells=k=>IQ.cells[k].filter(c=>inP.has(c[0]));
+    const byOutcome={}; cells('source').forEach(c=>{ byOutcome[c[2]]=(byOutcome[c[2]]||0)+c[3]; });
+    const total=sum(byOutcome), appr=byOutcome['Approved']||0;
+    const stepN=k=>[...inP].reduce((a,m)=>a+((IQ.stepsByMonth[m]||{})[k]||0),0);
+    const days=[].concat(...months.map(m=>IQ.daysToFirstAppt[m]||[])).sort((a,b)=>a-b); const med=days.length?days[Math.floor((days.length-1)/2)]:null;
+    const lost=(byOutcome['Rejected']||0)+(byOutcome['Abandoned']||0), open=total-appr-lost-(byOutcome['Paused- Pt Requested']||0);
+    const share=n=>total?fmt.pct(n/total):'—';
+    tiles(el('kpisMkt'),[
+      {l:'Inquiries',v:fmt.int(total),d:full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:`${months.length} month${months.length===1?'':'s'}`},
+      {l:'Approved',v:fmt.int(appr),d:`${share(appr)} of inquiries`},
+      {l:'First appointment set',v:fmt.int(stepN('first_appt')),d:`${fmt.int(stepN('scheduled'))} with scheduling complete`},
+      {l:'Inquiry to first appointment',v:med==null?'—':med+' days',d:med==null?'no first appointments in this period':`median of ${days.length} patients`},
+      {l:'Rejected or abandoned',v:fmt.int(lost),d:`${fmt.int(byOutcome['Rejected']||0)} rejected · ${fmt.int(byOutcome['Abandoned']||0)} abandoned`},
+      {l:'Paused or still open',v:fmt.int(total-appr-lost),d:`${fmt.int(byOutcome['Paused- Pt Requested']||0)} paused by the patient · ${fmt.int(Math.max(0,open))} in review`}]);
+    el('mktPill').hidden=true; el('mktNote').hidden=true;
+    el('mktHint').textContent=`From the admissions tracker as of ${IQ.asOf}: ${fmt.int(IQ.inquiries)} inquiries in all. Only counts are shown here; names stay in the tracker.`;
+    // by month
+    const mrows=months.slice().reverse().map(m=>({name:fmt.monthLong(m),o:IQ.byMonthOutcome[m]||{}}));
+    if(full&&IQ.byMonthOutcome.unknown) mrows.push({name:'Date to check',o:IQ.byMonthOutcome.unknown,_class:'other'});
+    const tot={}; mrows.forEach(r=>O.forEach(k=>{ tot[k]=(tot[k]||0)+(r.o[k]||0); })); mrows.push({name:'Total',o:tot,_class:'total'});
+    table(el('mktMonths'),[{label:'Month received',render:r=>h('strong',{text:r.name})},{label:'Inquiries',num:1,render:r=>fmt.int(sum(r.o))},
+      ...O.map(k=>({label:k,num:1,render:r=>r.o[k]?fmt.int(r.o[k]):'–'})),{label:'Approved %',num:1,render:r=>fmt.pct(sum(r.o)?(r.o['Approved']||0)/sum(r.o):NaN)}],mrows);
+    // outcomes
+    const maxO=Math.max(1,...O.map(k=>byOutcome[k]||0));
+    table(el('mktOutcomes'),[{label:'Qualification',render:r=>h('strong',{text:r.k})},{label:'Inquiries',num:1,render:r=>fmt.int(r.n)},{label:'Share',num:1,render:r=>share(r.n)},{label:'',render:r=>inlineBar(r.n,maxO,r.k==='Approved'?'c':'')}],
+      O.map(k=>({k,n:byOutcome[k]||0})).filter(r=>r.n||full));
+    // steps
+    const st=IQ.steps.map(x=>({name:x.label,n:stepN(x.key)}));
+    table(el('mktSteps'),[{label:'Step',render:r=>h('strong',{text:r.name})},{label:'Inquiries that reached it',num:1,render:r=>fmt.int(r.n)},{label:'Of all inquiries',num:1,render:r=>share(r.n)},{label:'',render:r=>inlineBar(r.n,total||1)}],
+      [{name:'Inquiry received',n:total},...st]);
+    el('mktStepsHint').textContent='How many inquiries reached each step, in the tracker’s own words and order. A step counts when its date cell is filled; steps the tracker started recording later (such as Screening) are low for older inquiries.';
+    // referral source
+    const bs={}; cells('source').forEach(c=>{ const o=bs[c[1]]=bs[c[1]]||{n:0,a:0}; o.n+=c[3]; if(c[2]==='Approved') o.a+=c[3]; });
+    const known=total-((bs['Not recorded']||{}).n||0);
+    const srows=IQ.sources.filter(k=>bs[k]).map(k=>({k,...bs[k],_class:k==='Not recorded'?'other':''}));
+    table(el('mktSources'),[{label:'Source',render:r=>h('strong',{text:r.k})},{label:'Inquiries',num:1,render:r=>fmt.int(r.n)},{label:'Of those with a source',num:1,render:r=>r.k==='Not recorded'?'–':fmt.pct(known?r.n/known:NaN)},
+      {label:'Approved',num:1,render:r=>fmt.int(r.a)},{label:'Approved %',num:1,render:r=>fmt.pct(r.n?r.a/r.n:NaN)}],srows);
+    if(bs['Not recorded']&&total) el('mktSources').append(h('p',{class:'hint',style:'margin:10px 0 0',text:`${fmt.int(bs['Not recorded'].n)} of ${fmt.int(total)} inquiries (${fmt.pct(bs['Not recorded'].n/total)}) have no source written down, so the shares above describe the rest.`}));
+    // who is asking
+    const bw={}; cells(mktBy).forEach(c=>{ const o=bw[c[1]]=bw[c[1]]||{}; o[c[2]]=(o[c[2]]||0)+c[3]; });
+    const other=o=>sum(o)-(o['Approved']||0)-(o['Rejected']||0)-(o['Abandoned']||0);
+    const wrows=Object.keys(bw).map(k=>({k,o:bw[k],n:sum(bw[k]),_class:k==='Not recorded'?'other':''})).sort((a,b)=>(a.k==='Not recorded')-(b.k==='Not recorded')||b.n-a.n);
+    const names={insurance:'Insurance (grouped)',county:'County',level:'Level',priority:'Priority',rh:'RH PT'};
+    table(el('mktWho'),[{label:names[mktBy],render:r=>h('strong',{text:r.k})},{label:'Inquiries',num:1,render:r=>fmt.int(r.n)},{label:'Approved',num:1,render:r=>fmt.int(r.o['Approved']||0)},
+      {label:'Rejected',num:1,render:r=>fmt.int(r.o['Rejected']||0)},{label:'Abandoned',num:1,render:r=>fmt.int(r.o['Abandoned']||0)},{label:'Paused or open',num:1,render:r=>fmt.int(other(r.o))},
+      {label:'Approved %',num:1,render:r=>fmt.pct(r.n?(r.o['Approved']||0)/r.n:NaN)}],wrows);
+    // first appointments by their own date (not limited by the period of the inquiry)
+    const fm=Object.keys(IQ.firstApptByMonth).sort().reverse(); const maxF=Math.max(1,...fm.map(m=>IQ.firstApptByMonth[m]));
+    table(el('mktFirst'),[{label:'Month of the first appointment',render:r=>h('strong',{text:fmt.monthLong(r.m)+(r.m>IQ.asOf.slice(0,7)?' (ahead)':'')})},{label:'First appointments',num:1,render:r=>fmt.int(r.n)},
+      {label:'Scheduling completed that month',num:1,render:r=>fmt.int(IQ.scheduledByMonth[r.m]||0)},{label:'',render:r=>inlineBar(r.n,maxF,'c')}],fm.map(m=>({m,n:IQ.firstApptByMonth[m]})));
+    const q=IQ.quality, notes=[];
+    if(q.inquiryDateToCheck) notes.push(`${q.inquiryDateToCheck} inquiry has a received date outside the tracker’s period (a typing slip, most likely); it is in the totals and shown as “Date to check”.`);
+    if(q.firstAppointmentsStillAhead) notes.push(`${q.firstAppointmentsStillAhead} first appointments are dated after ${IQ.asOf}: scheduled, not yet seen.`);
+    notes.push('To confirm with admissions: what “NPP”, “EOC”, “Driver contract”, “Level” and “RH PT” stand for, so these labels can be written in full.');
+    const box=el('mktFirst'); notes.forEach(t=>box.append(h('p',{class:'hint',style:'margin:8px 0 0',text:t})));
+  }
+  document.querySelectorAll('#mktWhoBy button').forEach(b=>b.onclick=()=>{ mktBy=b.dataset.v; document.querySelectorAll('#mktWhoBy button').forEach(x=>x.classList.toggle('on',x===b)); renderInquiries(); });
+
   // ---------- New patients and the 9-month program ----------
   const JOURNEY=[['New patient exam','New Patient'],['Diagnostics','Diagnostics'],['MEAD assessment','MEAD Assessment'],['New patient follow-up','New Patient 1 hour Follow Up'],['Baseline & Care Plan Review','Functional Initial Baseline']];
   function renderJourney(rows){
@@ -1842,7 +1927,7 @@ button.ghost.gold:hover{background:#dcc48f}
       const dash=k=>({num:1,render:r=>r.na?'–':fmt.int(r[k])});
       table(el('journeyTable'),[{label:'Step',render:r=>h('strong',{text:r.name})},{label:'eCW visit type',render:r=>r.na?h('span',{class:'pill todo',text:'not recorded in eCW'}):r.vt},{label:'Patients on the schedule',...dash('sched')},{label:'Completed',...dash('done')},{label:'Missed',...dash('missed')},{label:'Not seen yet',...dash('later')},{label:'% completed',num:1,render:r=>r.na?'–':fmt.pct(r.sched?r.done/r.sched:NaN)}],
         [...st,{name:'Approved for the 9-month program',...na},{name:'Signed up for the 9-month program',...na},{name:'Acceptance rate (signed up ÷ approved)',...na}]);
-      tiles(el('kpisJourney'),[{l:'New patients seen',v:fmt.int(st[0].done),d:`${fmt.int(st[0].sched)} on the schedule · ${fmt.int(st[0].missed)} missed`},{l:'Baseline & Care Plan Review',v:fmt.int(st[4].done),d:'patients who completed it (FPE in eCW)'},{l:'Approved for the program',v:'—',d:'not recorded in eCW yet'},{l:'Signed up · acceptance rate',v:'—',d:'needs the source of program sign-ups'}]);
+      tiles(el('kpisJourney'),[...(IQ?[{l:'Approved at admissions',v:fmt.int(IQ.outcomeTotal['Approved']||0),d:`of ${fmt.int(IQ.inquiries)} inquiries · admissions tracker, ${IQ.asOf}`}]:[]),{l:'New patients seen',v:fmt.int(st[0].done),d:`${fmt.int(st[0].sched)} on the schedule · ${fmt.int(st[0].missed)} missed`},{l:'Baseline & Care Plan Review',v:fmt.int(st[4].done),d:'patients who completed it (FPE in eCW)'},{l:'Approved for the program',v:'—',d:'not recorded in eCW yet'},{l:'Signed up · acceptance rate',v:'—',d:'needs the source of program sign-ups'}]);
       el('journeyHint').textContent=`From the eCW schedule (report 13.07 of ${V.asOf}), all dates: the export carries no appointment date, so this table cannot be limited to a period yet. The eCW visit type behind each step is shown so the mapping can be corrected.`; }
     else { el('journeyTable').innerHTML='<div class="empty">Load eCW report 13.07 (Visit Counts) to see this table.</div>'; el('kpisJourney').innerHTML=''; }
     const skip=new Set(['Cancelled','No-Show']); const idx=JOURNEY.map(([,vt])=>D.dims.visit.indexOf(vt)); const bm={};
