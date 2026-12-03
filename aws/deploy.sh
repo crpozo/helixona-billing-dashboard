@@ -157,7 +157,7 @@ if ! aws cloudformation deploy --stack-name "$STACK" --template-file aws/templat
     "DomainName=$DOMAIN" "CertificateArn=$CERT" "VpcId=$VPC" "SubnetIds=$SUBNETS" \
     "AuthPoolId=$S_POOL" "AuthPoolRegion=$POOL_REGION" "AuthClientId=$S_CLIENT" "SignInSecretArn=$SECRET_ARN" "AllowedGroups=$GROUPS_ALLOWED" \
     "PermissionsBoundaryArn=$BOUNDARY" \
-    "SessionSeconds=${SESSION_SECONDS:-43200}" "SessionIdleSeconds=${SESSION_IDLE_SECONDS:-7200}" "AllowedCidr=${ALLOWED_CIDR:-0.0.0.0/0}" \
+    "SessionSeconds=${SESSION_SECONDS:-43200}" "SessionIdleSeconds=${SESSION_IDLE_SECONDS:-7200}" "TrustDeviceDays=${TRUST_DEVICE_DAYS:-30}" "AllowedCidr=${ALLOWED_CIDR:-0.0.0.0/0}" \
     "ArtifactBucket=$ART" "SiteCodeKey=$SITE_KEY" "PipelineCodeKey=$PIPE_KEY" \
     "SesFrom=$SES_FROM" "SesRegion=${SES_REGION:-}" "ReportTo=${REPORT_TO:-}" "AlertTo=${ALERT_TO:-}" \
     "WeeklyEmail=${WEEKLY_EMAIL:-disabled}" "ChecksFeedUrl=${CHECKS_FEED_URL:-}"

@@ -121,6 +121,18 @@ def safe_next(value):
     return v if re.fullmatch(r"/[A-Za-z0-9._/-]{0,80}", v) and "//" not in v and ".." not in v else "/"
 
 
+_QUERY_PART = re.compile(r"[A-Za-z0-9._~%+!*'()-]*")
+
+
+def same_place(path, query):
+    """The address that was asked for, as a path on this site only, to come back to once a remembered browser is let in."""
+    p = path if re.fullmatch(r"/[A-Za-z0-9._/-]{0,200}", path) and "//" not in path and ".." not in path else "/"
+    if p == "/index.html": p = "/"
+    if query and all(isinstance(v, str) and _QUERY_PART.fullmatch(k) and _QUERY_PART.fullmatch(v) for k, v in query.items()):
+        p += "?" + "&".join(f"{k}={v}" for k, v in query.items())      # the load balancer hands these over still encoded
+    return p
+
+
 def client_ip(headers):
     """The address the load balancer saw. It appends it last; anything before that was written by the sender."""
     return (headers.get("x-forwarded-for") or "unknown").split(",")[-1].strip()[:64] or "unknown"
@@ -141,9 +153,9 @@ def auth_request(event, path, headers):
     except Exception:
         return as_json({"error": {"code": "bad_request", "message": "Invalid request"}}, 400)
     if path == "/api/auth/logout":
-        return as_json({"ok": True}, headers={"Set-Cookie": auth.sign_out(headers)})
-    status, out, cookie = auth.handle(path, body, client_ip(headers))
-    return as_json(out, status, {"Set-Cookie": cookie} if cookie else None)
+        return as_json({"ok": True}, headers={"Set-Cookie": [auth.sign_out(headers), auth.revoke_trust(headers)]})
+    status, out, cookies = auth.handle(path, body, client_ip(headers))
+    return as_json(out, status, {"Set-Cookie": cookies} if cookies else None)
 
 
 def _digest(v): return hashlib.sha256(v.encode()).hexdigest()
@@ -248,14 +260,21 @@ def route(event):
     if method not in ("GET", "HEAD"):
         return respond(405, "Method not allowed", headers={"Allow": "GET, HEAD"})
     if path == "/logout":
-        why = query.get("reason")
-        return respond(302, b"", headers={"Location": "/login" + (f"?reason={why}" if why in ("idle", "expired") else ""), "Set-Cookie": auth.sign_out(headers)})
+        why = query.get("reason"); timed_out = why in ("idle", "expired")
+        cookies = [auth.sign_out(headers)]
+        if not timed_out: cookies.append(auth.revoke_trust(headers))     # "Sign out" forgets this browser; a session that just ran out does not
+        return respond(302, b"", headers={"Location": "/login" + (f"?reason={why}" if timed_out else ""), "Set-Cookie": cookies})
     if path.startswith("/public/"):
         rel = path[len("/public/"):]
         if not SAFE_PATH.match(rel) or ".." in rel or "//" in rel: return respond(400, "Bad request")
         return send_object("site/public/" + rel, headers, head=head, public=True)
 
     session = auth.resolve(headers)
+    if not session and method in ("GET", "HEAD"):
+        who, renewed = auth.resolve_trust(headers)       # a browser that signed in here before: let it in by itself, nothing asked
+        if who:
+            auth.audit("login_remembered", email=who["email"], ip=client_ip(headers))
+            return respond(302, b"", headers={"Location": same_place(path, query), "Set-Cookie": [auth.create_session(who), renewed]})
     if path in ("/login", "/login/", "/login.html"):
         if session: return respond(302, b"", headers={"Location": safe_next(query.get("next"))})
         return send_object("site/public/login.html", headers, head=head, public=True)

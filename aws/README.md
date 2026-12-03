@@ -62,7 +62,15 @@ server-side check (`aws/site/auth.py`, a port of the Assistant's `auth/password.
   set up the authenticator with a QR code) and "forgot your password" work here too;
 - **having an account is not enough**: only members of the groups in `ALLOWED_GROUPS` (`dashboard` by default) get
   a session. Anyone else is told their account is correct but has no access to the company overview;
-- a session ends after 15 minutes without activity and after 8 hours at the latest, and "Sign out" really ends it;
+- **the authenticator code is asked once per browser, not every time.** After one complete sign-in the dashboard
+  remembers that browser and lets it in by itself: no code and no password. Each use renews it. It is forgotten
+  after 30 days without opening the dashboard (`TRUST_DEVICE_DAYS`), when the person presses "Sign out", and as
+  soon as the account is disabled or taken out of the group. `TRUST_DEVICE_DAYS=0` switches this off and asks for
+  the code at every sign-in. This is the dashboard's own behaviour: the Assistant is a separate application and
+  keeps asking for the code at every sign-in. Note what it means: anyone who can use a remembered browser on an
+  unlocked computer can open the dashboard, so it belongs on people's own computers, with "Sign out" on shared ones;
+- a session ends after two hours without activity and after twelve hours at the latest (`SESSION_IDLE_SECONDS`,
+  `SESSION_SECONDS`); on a remembered browser the next visit simply opens a new one. "Sign out" really ends it;
 - every ten minutes an open session is checked against the directory: disabling the account in the Assistant, or
   removing it from the group, closes the dashboard within ten minutes;
 - sign-ins, failed attempts, downloads of the worklist and uploads are written to the function's log
@@ -253,7 +261,10 @@ python3 -m unittest discover -s aws/tests -v
 - nobody gets a page, a file or the worklist without a session; forged, altered or expired cookies are refused;
 - sign-in: password then code, wrong password, unknown account, an account outside the group, first-time
   password and authenticator setup, forgot password, too many attempts, nothing secret in the log or the table;
-- sessions: inactivity, the eight-hour limit, sign-out, and closing when the account is disabled, deleted or
+- the remembered browser: the code is asked once and not again there, it survives a session that runs out, it is
+  forgotten on sign-out, after thirty days without use and when access is taken away, it cannot be forged, and it
+  only ever sends the browser back to a page of this site;
+- sessions: inactivity, the limit of a working day, sign-out, and closing when the account is disabled, deleted or
   removed from the group, or when the directory cannot be asked;
 - the pipeline: each of the four reports, a claim counted once even when the export has several rows for it,
   a broken file next to a good one, an unknown file, one run at a time, the Monday e-mail sent exactly once;

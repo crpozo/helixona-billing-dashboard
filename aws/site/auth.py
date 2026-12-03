@@ -203,10 +203,10 @@ def create_session(who):
     return cookie_header(f"{sid}.{_sign(sid)}", ABSOLUTE)
 
 
-def read_cookie(headers):
+def read_cookie(headers, name=COOKIE):
     for part in (headers.get("cookie") or "").split(";"):
         k, _, v = part.strip().partition("=")
-        if k == COOKIE: return v
+        if k == name: return v
     return ""
 
 
@@ -267,6 +267,76 @@ def sign_out(headers):
     return cookie_header("", 0)
 
 
+# ---------- trusted browser ----------
+# After one full sign-in (password + authenticator code), this browser is remembered. While it is remembered, the
+# dashboard signs the person in by itself, with no code and no password, so the authenticator is only needed the
+# first time on each browser. Every use renews it; it is forgotten after TRUST_DAYS without opening the dashboard,
+# on "Sign out", and as soon as the account is disabled or loses access. The Assistant is a separate application
+# and always asks for the code; nothing here changes it. Set TRUST_DAYS to 0 to switch this off and ask every time.
+TRUST_DAYS = int(os.environ.get("SESSION_TRUST_DAYS", "30"))
+TRUST_COOKIE = "hx_trust" if INSECURE else "__Host-hx_trust"
+
+
+def _trust_sign(tok): return base64.urlsafe_b64encode(hmac.new(_key(), b"trust:" + tok.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+def _trust_row(tok): return {"id": {"S": "tr#" + hashlib.sha256(tok.encode()).hexdigest()}}
+
+
+def _trust_cookie_header(value, max_age):
+    return f"{TRUST_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax" + ("" if INSECURE else "; Secure")
+
+
+def create_trust(who):
+    """Remember this browser. Returns the cookie to set, or None when remembering is switched off."""
+    if TRUST_DAYS <= 0: return None
+    tok = secrets.token_urlsafe(32); t = now(); exp = t + TRUST_DAYS * 86400; uname = who.get("username") or who["sub"]
+    DDB.put_item(TableName=TABLE, Item={**_trust_row(tok), "sub": {"S": uname}, "email": {"S": who["email"]}, "name": {"S": who["name"]},
+                                        "created": {"N": str(t)}, "expires": {"N": str(exp)}, "ttl": {"N": str(exp + 86400)}})
+    return _trust_cookie_header(f"{tok}.{_trust_sign(tok)}", TRUST_DAYS * 86400)
+
+
+def _trust_token(headers):
+    value = read_cookie(headers, TRUST_COOKIE); tok, dot, sig = value.rpartition(".")
+    if not dot or not tok or not hmac.compare_digest(sig.encode(), _trust_sign(tok).encode()): return None
+    return tok
+
+
+def resolve_trust(headers):
+    """(who, cookie) when this browser is remembered and the account is still allowed, else (None, None).
+    The cookie renews the remembered period, so a browser in regular use is not asked again."""
+    none = (None, None)
+    if TRUST_DAYS <= 0 or not read_cookie(headers, TRUST_COOKIE): return none
+    tok = _trust_token(headers)
+    if not tok: return none
+    item = DDB.get_item(TableName=TABLE, Key=_trust_row(tok), ConsistentRead=True).get("Item")
+    if not item: return none
+    t = now()
+    if t >= int(item["expires"]["N"]):
+        DDB.delete_item(TableName=TABLE, Key=_trust_row(tok)); return none
+    who = {"sub": item["sub"]["S"], "username": item["sub"]["S"], "email": item["email"]["S"], "name": item["name"]["S"]}
+    try:
+        groups = still_allowed(who)
+    except ClientError:
+        return none                       # the directory could not be asked just now: fall through to a normal sign-in
+    if groups is None:                    # the account was disabled or removed from the group: forget this browser
+        DDB.delete_item(TableName=TABLE, Key=_trust_row(tok)); audit("trust_revoked", email=who["email"]); return none
+    who["groups"] = groups; exp = t + TRUST_DAYS * 86400
+    try:
+        DDB.update_item(TableName=TABLE, Key=_trust_row(tok), ConditionExpression="attribute_exists(id)",
+                        UpdateExpression="SET expires = :e, #t = :t", ExpressionAttributeNames={"#t": "ttl"},
+                        ExpressionAttributeValues={":e": {"N": str(exp)}, ":t": {"N": str(exp + 86400)}})
+    except ClientError:
+        return none                       # forgotten in the meantime (signed out in another tab)
+    return who, _trust_cookie_header(f"{tok}.{_trust_sign(tok)}", TRUST_DAYS * 86400)
+
+
+def revoke_trust(headers):
+    tok = _trust_token(headers)
+    if tok:
+        try: DDB.delete_item(TableName=TABLE, Key=_trust_row(tok))
+        except ClientError: pass
+    return _trust_cookie_header("", 0)
+
+
 def allow_attempt(ip):
     """At most ATTEMPTS sign-in requests per address in five minutes, counted in the table so every copy of this function agrees."""
     window = now() // WINDOW
@@ -298,18 +368,18 @@ def _password(body, key):
 
 
 def handle(path, body, ip):
-    """Answers one request of the sign-in screen. Returns (status, json, cookie to set or None)."""
+    """Answers one request of the sign-in screen. Returns (status, json, list of cookies to set)."""
     try:
         if not POOL_ID or not CLIENT_ID or not TABLE or not SECRET_ID: raise AuthError("auth_unavailable", 502, "Sign-in is temporarily unavailable. Please try again.")
         if not allow_attempt(ip):
             audit("rate_limited", ip=ip); raise AuthError("rate_limited", 429, "Too many attempts. Please wait a few minutes and try again.")
         email = _email(body)
         if path == "/api/auth/password/forgot":
-            forgot_password(email); audit("password_reset_requested", ip=ip); return 200, {"ok": True}, None
+            forgot_password(email); audit("password_reset_requested", ip=ip); return 200, {"ok": True}, []
         if path == "/api/auth/password/reset":
             code = body.get("code"); code = code.strip() if isinstance(code, str) else ""
             if not 4 <= len(code) <= 12: raise AuthError("bad_request", 400, "Invalid request")
-            reset_password(email, code, _password(body, "newPassword")); audit("password_reset_completed", ip=ip); return 200, {"ok": True}, None
+            reset_password(email, code, _password(body, "newPassword")); audit("password_reset_completed", ip=ip); return 200, {"ok": True}, []
         if path == "/api/auth/password/signin":
             r = sign_in(email, _password(body, "password"))
         elif path == "/api/auth/password/challenge":
@@ -323,13 +393,15 @@ def handle(path, body, ip):
         else:
             raise AuthError("not_found", 404, "Resource not found")
         if r["kind"] == "challenge":
-            return 200, {k: v for k, v in r.items() if k != "kind"}, None
+            return 200, {**{k: v for k, v in r.items() if k != "kind"}, "rememberBrowser": TRUST_DAYS > 0}, []
         who = r["identity"]
         if not may_enter(who["groups"]):
             audit("login_no_access", email=who["email"], ip=ip)
             raise AuthError("no_access", 403, "Your Helixona account is correct, but it has not been given access to the company overview. Ask an administrator to add it.")
-        cookie = create_session(who); audit("login", email=who["email"], ip=ip)
-        return 200, {"ok": True}, cookie
+        cookies = [create_session(who)]; audit("login", email=who["email"], ip=ip)
+        trust = create_trust(who)             # remember this browser so the authenticator is not asked again here
+        if trust: cookies.append(trust)
+        return 200, {"ok": True}, cookies
     except AuthError as e:
         if e.code not in ("bad_request", "not_found"): audit("login_failed", reason=e.code, ip=ip)
-        return e.status, {"error": {"code": e.code, "message": e.message}}, None
+        return e.status, {"error": {"code": e.code, "message": e.message}}, []

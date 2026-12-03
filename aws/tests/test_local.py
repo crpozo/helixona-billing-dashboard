@@ -20,7 +20,7 @@ os.environ.update(DATA_BUCKET=BUCKET, WORK_DIR=os.path.join(TMP, "work"), SCRIPT
                   HELIXONA_REPORT_TO="one@example.com, two@example.com", HELIXONA_DASHBOARD_URL="https://dashboard.example.com/",
                   SITE_URL="https://dashboard.example.com", AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT,
                   ALLOWED_GROUPS="dashboard", SESSION_TABLE="helixona-dashboard-sessions", SESSION_IDLE_SECONDS="900", SESSION_ABSOLUTE_SECONDS="28800",
-                  SESSION_RECHECK_SECONDS="600", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in",
+                  SESSION_RECHECK_SECONDS="600", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in", SESSION_TRUST_DAYS="0",
                   CONNECT_PREFIX="helixona-dashboard/connect-", PIPELINE_FUNCTION="helixona-dashboard-pipeline")
 for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "DYNAMODB_ENDPOINT_URL", "COGNITO_ENDPOINT_URL", "SECRETS_ENDPOINT_URL", "CHECKS_FEED_URL", "INSECURE_COOKIES"): os.environ.pop(k, None)
 
@@ -68,27 +68,38 @@ class Base(unittest.TestCase):
         self.site = load("site_handler", os.path.join(AWS_DIR, "site", "handler.py"))
         self.pipe = load("pipeline_handler", os.path.join(AWS_DIR, "pipeline", "handler.py"))
         self.files = os.path.join(TMP, "files"); shutil.rmtree(self.files, ignore_errors=True); os.makedirs(self.files)
-        self.cookie = None
+        self.cookie = None; self.trust = None
 
     def tearDown(self):
         self.mock.stop()
 
-    # ---- a small browser ----
+    # ---- a small browser (keeps the session and the trusted-browser cookies, like a real one) ----
+    def jar(self):
+        return "; ".join(c for c in (self.cookie, self.trust) if c)
+
+    def apply(self, resp):
+        for sc in resp["multiValueHeaders"].get("Set-Cookie", []):
+            name = sc.split("=", 1)[0]; value = None if "Max-Age=0" in sc else sc.split(";")[0]
+            if "hx_dash" in name: self.cookie = value
+            elif "hx_trust" in name: self.trust = value
+
     def get(self, path, query=None, headers=None, method="GET", cookie="session"):
         """One request the way the load balancer delivers it (every header and parameter as a list)."""
         h = {"x-forwarded-for": "198.51.100.7, 203.0.113.9", **(headers or {})}
-        if cookie == "session" and self.cookie: h["cookie"] = self.cookie
-        elif cookie not in ("session", None): h["cookie"] = cookie
-        return self.site.handler({"httpMethod": method, "path": path, "multiValueQueryStringParameters": {k: [v] for k, v in (query or {}).items()},
-                                  "multiValueHeaders": {k: [v] for k, v in h.items()}})
+        if cookie == "session":
+            if self.jar(): h["cookie"] = self.jar()
+        elif cookie is not None: h["cookie"] = cookie
+        r = self.site.handler({"httpMethod": method, "path": path, "multiValueQueryStringParameters": {k: [v] for k, v in (query or {}).items()},
+                               "multiValueHeaders": {k: [v] for k, v in h.items()}})
+        self.apply(r)
+        return r
 
     def post(self, path, payload, headers=None, ip="203.0.113.9"):
         h = {"x-requested-with": "helixona", "content-type": "application/json", "origin": "https://dashboard.example.com", "x-forwarded-for": ip, **(headers or {})}
-        if self.cookie: h["cookie"] = self.cookie
+        if self.jar(): h["cookie"] = self.jar()
         r = self.site.handler({"httpMethod": "POST", "path": path, "body": json.dumps(payload), "isBase64Encoded": False,
                                "multiValueQueryStringParameters": {}, "multiValueHeaders": {k: [v] for k, v in h.items()}})
-        set_cookie = r["multiValueHeaders"].get("Set-Cookie")
-        if set_cookie: self.cookie = set_cookie[0].split(";")[0] if "Max-Age=0" not in set_cookie[0] else None
+        set_cookie = r["multiValueHeaders"].get("Set-Cookie"); self.apply(r)
         return r["statusCode"], json.loads(body(r)), (set_cookie or [None])[0]
 
     def sign_in(self, email="karina@example.com", password=GOOD, code=fake_directory.CODE):
@@ -300,6 +311,108 @@ class Sessions(Base):
         self.sign_in(); self.directory.calls.clear()
         for _ in range(20): self.get("/data.js", headers={"accept-encoding": "gzip"})
         self.assertEqual(self.directory.calls, [])
+
+
+class RememberedBrowser(Base):
+    """After one full sign-in the dashboard remembers the browser and does not ask for the authenticator code again there.
+    (The Assistant is a different application and always asks; nothing here touches it.)"""
+    def setUp(self):
+        os.environ["SESSION_TRUST_DAYS"] = "30"
+        super().setUp()
+
+    def tearDown(self):
+        os.environ["SESSION_TRUST_DAYS"] = "0"; super().tearDown()
+
+    def asked_to_sign_in(self):
+        return [c for c in self.directory.calls if c in ("initiate_auth", "respond_to_auth_challenge")]
+
+    def test_the_code_is_asked_once_and_not_again_on_that_browser(self):
+        status, out, _ = self.post("/api/auth/password/signin", {"email": "karina@example.com", "password": GOOD})
+        self.assertEqual(out["challenge"], "MFA"); self.assertIsNone(self.trust)              # the first time is a full sign-in
+        r = self.site.handler({"httpMethod": "POST", "path": "/api/auth/password/challenge", "isBase64Encoded": False,
+                               "body": json.dumps({"email": "karina@example.com", "session": out["session"], "challenge": "MFA", "code": fake_directory.CODE}),
+                               "multiValueQueryStringParameters": {}, "multiValueHeaders": {"x-requested-with": ["helixona"], "x-forwarded-for": ["203.0.113.9"]}})
+        cookies = r["multiValueHeaders"]["Set-Cookie"]; self.apply(r)
+        self.assertEqual(len(cookies), 2)
+        remembered = next(c for c in cookies if "hx_trust" in c)
+        for flag in ("__Host-hx_trust=", "HttpOnly", "Secure", "SameSite=Lax", "Path=/", f"Max-Age={30 * 86400}"): self.assertIn(flag, remembered)
+        # the working day ends: the session is gone, the browser is still remembered
+        self.cookie = None; self.clock[0] += 3 * 86400; self.directory.calls.clear()
+        r = self.get("/")
+        self.assertEqual((r["statusCode"], r["multiValueHeaders"]["Location"]), (302, ["/"])); self.assertIsNotNone(self.cookie)
+        r = self.get("/"); self.assertEqual(r["statusCode"], 200); self.assertIn(b"Company overview", body(r))
+        self.assertEqual(json.loads(body(self.get("/api/me")))["email"], "karina@example.com")
+        self.assertEqual(self.asked_to_sign_in(), [])                                        # no password, no code: nobody was asked anything
+        self.cookie = None
+        self.assertEqual(self.get("/upload")["multiValueHeaders"]["Location"], ["/upload"])   # any page works the same way
+
+    def test_signing_out_forgets_the_browser(self):
+        for how in ("link", "button"):
+            self.sign_in(); old = self.trust; self.assertIsNotNone(old)
+            if how == "link": self.assertEqual(len(self.get("/logout")["multiValueHeaders"]["Set-Cookie"]), 2)
+            else: self.assertEqual(self.post("/api/auth/logout", {})[0], 200)
+            self.assertIsNone(self.cookie); self.assertIsNone(self.trust)
+            self.assertEqual(self.get("/")["multiValueHeaders"]["Location"], ["/login"], how)
+            self.assertEqual(self.get("/", cookie=old)["multiValueHeaders"]["Location"], ["/login"], how)   # the old remembered cookie is dead too
+
+    def test_a_session_that_runs_out_does_not_forget_the_browser(self):
+        self.sign_in(); remembered = self.trust
+        for why in ("idle", "expired"):                                     # what the open page does by itself after a quiet while
+            r = self.get("/logout", query={"reason": why})
+            self.assertEqual(r["multiValueHeaders"]["Location"], [f"/login?reason={why}"]); self.assertIsNone(self.cookie)
+            self.assertEqual(self.trust.split(";")[0], remembered.split(";")[0])
+            r = self.get("/login", query={"reason": why})                   # ...and the sign-in screen lets the browser straight back in
+            self.assertEqual((r["statusCode"], r["multiValueHeaders"]["Location"]), (302, [f"/login?reason={why}"])); self.assertIsNotNone(self.cookie)
+            self.assertEqual(self.get("/login", query={"reason": why})["multiValueHeaders"]["Location"], ["/"])
+            self.assertEqual(self.get("/")["statusCode"], 200)
+
+    def test_it_comes_back_to_the_page_that_was_asked_for_and_nowhere_else(self):
+        self.sign_in()
+        for path, query, dest in (("/upload", None, "/upload"), ("/index.html", None, "/"), ("/connections", {"done": "quickbooks"}, "/connections?done=quickbooks"),
+                                  ("/connect/microsoft/callback", {"code": "0.AbC-_x%2Fy", "state": "s1"}, "/connect/microsoft/callback?code=0.AbC-_x%2Fy&state=s1"),
+                                  ("//evil.example/x", None, "/"), ("/\\evil.example", None, "/"), ("/a/../b", None, "/"),
+                                  ("/upload", {"next": "https://evil.example"}, "/upload"), ("/upload", {"a": "x\r\nSet-Cookie: y=1"}, "/upload")):
+            self.cookie = None
+            r = self.get(path, query=query)
+            self.assertEqual((r["statusCode"], r["multiValueHeaders"]["Location"]), (302, [dest]), path)
+        self.cookie = None
+        self.assertEqual(self.post("/api/connections/disconnect", {"service": "quickbooks"})[0], 401)    # only looking is automatic; actions need the session
+
+    def test_it_stops_working_when_access_is_taken_away(self):
+        for change in ("disable", "remove", "delete"):
+            self.cookie = self.trust = None; self.directory = fake_directory.Directory(); self.auth.IDP = self.auth.ADMIN = self.directory
+            self.sign_in(); self.cookie = None; u = self.directory.users["karina@example.com"]
+            if change == "disable": u["enabled"] = False
+            elif change == "remove": u["groups"] = ["staff"]
+            else: del self.directory.users["karina@example.com"]
+            self.assertEqual(self.get("/")["multiValueHeaders"]["Location"], ["/login"], change)
+            self.assertIsNone(self.cookie, change)
+        self.assertEqual(self.ddb.scan(TableName="helixona-dashboard-sessions", FilterExpression="begins_with(id, :p)", ExpressionAttributeValues={":p": {"S": "tr#"}})["Count"], 1)   # only the deleted account's is left (it cannot be asked about)
+
+    def test_it_cannot_be_forged_and_is_forgotten_after_thirty_days_without_use(self):
+        self.sign_in(); real = self.trust.split(";")[0]; name, value = real.split("=", 1); tok, sig = value.rsplit(".", 1)
+        for forged in (f"{name}=abc.def", f"{name}={tok}.{'A' * len(sig)}", f"{name}={tok}x.{sig}", f"{name}={tok}", f"{name}="):
+            self.assertEqual(self.get("/", cookie=forged)["multiValueHeaders"]["Location"], ["/login"], forged)
+        for _ in range(3):                                                  # used every few weeks: each use renews it
+            self.cookie = None; self.clock[0] += 29 * 86400
+            r = self.get("/"); self.assertEqual(r["multiValueHeaders"]["Location"], ["/"])
+            self.assertTrue(any("hx_trust" in c and f"Max-Age={30 * 86400}" in c for c in r["multiValueHeaders"]["Set-Cookie"]))
+        self.cookie = None; self.clock[0] += 31 * 86400                     # then not opened for a month
+        self.assertEqual(self.get("/")["multiValueHeaders"]["Location"], ["/login"])
+        self.assertEqual(self.ddb.scan(TableName="helixona-dashboard-sessions", FilterExpression="begins_with(id, :p)", ExpressionAttributeValues={":p": {"S": "tr#"}})["Count"], 0)
+
+    def test_an_account_without_access_is_never_remembered(self):
+        status, out = self.sign_in("nurse@example.com")
+        self.assertEqual(status, 403); self.assertIsNone(self.trust); self.assertIsNone(self.cookie)
+
+    def test_the_remembered_value_is_not_kept_in_the_table_or_the_log(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.sign_in(); self.cookie = None; self.get("/")
+        tok = self.trust.split("=", 1)[1].rsplit(".", 1)[0]
+        self.assertIn('"audit": "login_remembered"', out.getvalue())
+        self.assertNotIn(tok, out.getvalue()); self.assertNotIn(tok, json.dumps(self.ddb.scan(TableName="helixona-dashboard-sessions")["Items"]))
 
 
 class SiteTests(Base):

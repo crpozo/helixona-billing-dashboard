@@ -27,7 +27,7 @@ os.environ.update(DATA_BUCKET=BUCKET, S3_ENDPOINT_URL=f"http://127.0.0.1:{AWS_PO
                   AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT, ALLOWED_GROUPS="dashboard",
                   SESSION_TABLE="helixona-dashboard-sessions", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in", INSECURE_COOKIES="1",
                   CONNECT_PREFIX="helixona-dashboard/connect-",
-                  SESSION_IDLE_SECONDS=os.environ.get("SESSION_IDLE_SECONDS", "900"))
+                  SESSION_IDLE_SECONDS=os.environ.get("SESSION_IDLE_SECONDS", "900"), SESSION_TRUST_DAYS=os.environ.get("SESSION_TRUST_DAYS", "30"))
 os.environ.pop("AWS_SESSION_TOKEN", None)
 
 import boto3

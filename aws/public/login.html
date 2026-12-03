@@ -119,6 +119,7 @@ h1,h2{margin:0 0 .5rem;line-height:1.25;font-family:var(--heading);font-weight:5
         <p class="muted small">Enter the 6-digit code from your authenticator app: the entry named <strong>Helixona Assistant</strong> for this email. It is the same one you use for the Assistant.</p>
         <label for="mfa-code">Code</label>
         <input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <p class="login-hint" data-remember hidden>Only this once: after this, the company overview remembers this browser and opens without asking for the code.</p>
         <p class="notice notice-error" role="alert" data-error hidden></p>
         <button type="submit" class="btn-cta" data-idle="Continue" data-busy="Checking…">Continue</button>
         <div class="login-links"><button type="button" class="link" data-go="signin">Back to sign in</button></div>
@@ -207,6 +208,7 @@ h1,h2{margin:0 0 .5rem;line-height:1.25;font-family:var(--heading);font-weight:5
   function handle(r){
     if(r.ok){ location.replace(next); return; }
     state.session=r.session;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-remember]'),function(el){ el.hidden=!r.rememberBrowser; });
     if(r.challenge==='NEW_PASSWORD_REQUIRED') go('new-password','Your temporary password must be replaced before you continue.');
     else if(r.challenge==='MFA_SETUP'){ go('mfa-setup'); $('secret-key').textContent=String(r.secret||'').replace(/(.{4})/g,'$1 ').trim(); drawQr(r.otpauthUrl); }
     else go('mfa');
