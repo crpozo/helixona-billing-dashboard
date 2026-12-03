@@ -59,14 +59,14 @@ Parameters:
     Description: Groups of the directory whose members may open the dashboard, separated by commas. Empty lets in everyone who can sign in
   SessionSeconds:
     Type: String
-    Default: '28800'
+    Default: '43200'
     AllowedPattern: '^[0-9]{3,6}$'
-    Description: Seconds after which a signed-in person is asked to sign in again whatever they are doing (28800 is eight hours)
+    Description: Seconds after which a signed-in person is asked to sign in again whatever they are doing (43200 is twelve hours, about one working day)
   SessionIdleSeconds:
     Type: String
-    Default: '900'
+    Default: '7200'
     AllowedPattern: '^[0-9]{3,6}$'
-    Description: Seconds without any activity after which a session ends (900 is fifteen minutes, the same as the Assistant)
+    Description: Seconds without any activity after which a session ends (7200 is two hours, so a working day needs one sign-in)
   ArtifactBucket:
     Type: String
     Description: Bucket where deploy.sh put the code of the two functions
