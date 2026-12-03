@@ -292,7 +292,8 @@ button.ghost.gold:hover{background:#dcc48f}
 .tabs button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
 .tab-off{display:none!important}
 /* ---- collapsible cards ---- */
-.card.collapsible>.card-head h2{cursor:pointer}
+.card.collapsible>.card-head h2{cursor:pointer;-webkit-user-select:none;user-select:none}
+.card.collapsed{cursor:pointer}
 .card.collapsible{position:relative}
 .col-btn{position:absolute;top:22px;right:22px;width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--ink-2);cursor:pointer;display:grid;place-items:center}
 .col-btn:hover{border-color:var(--gold)}
@@ -1719,7 +1720,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
 
   // Every card can be folded. The choice is remembered on this device only.
   function makeCollapsible(){
-    // Accordions: a tab shows its key figures and a list of section titles; a section opens with a click on its title bar.
+    // Accordions: a tab shows its key figures and a list of section titles. A closed section opens with a click anywhere on its box;
+    // an open one closes with a click anywhere on its title strip (the whole width, margins included), never from inside its content.
     let open={}; try{ open=JSON.parse(localStorage.getItem('hx-open')||'{}'); }catch(e){}
     const keep=()=>{ try{ localStorage.setItem('hx-open',JSON.stringify(open)); }catch(e){} };
     document.querySelectorAll('.wrap .card').forEach(card=>{ if(card.dataset.col) return;
@@ -1729,7 +1731,10 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       const key=card.id||h2.textContent.trim(); const btn=h('button',{class:'col-btn',type:'button','aria-label':'Open or close this section'});
       const set=shut=>{ card.classList.toggle('collapsed',shut); btn.setAttribute('aria-expanded',String(!shut)); btn.title=shut?'Open this section':'Close this section'; };
       const flip=()=>{ const shut=!card.classList.contains('collapsed'); set(shut); if(shut) delete open[key]; else open[key]=1; keep(); };
-      head.addEventListener('click',e=>{ if(e.target.closest('.legend, select, a, input, label, button:not(.col-btn)')) return; flip(); });
+      const onStrip=e=>card.classList.contains('collapsed')||head.contains(e.target)||(e.target===card&&e.clientY<=head.getBoundingClientRect().bottom);
+      card.addEventListener('click',e=>{ if(e.detail>1||!onStrip(e)) return;      // the second click of a double-click is not a second toggle
+        if(e.target.closest('.legend, select, a, input, label, button:not(.col-btn)')) return; flip(); });
+      card.addEventListener('mousedown',e=>{ if(e.detail>1&&onStrip(e)&&!e.target.closest('select, input, textarea')) e.preventDefault(); });   // a double-click on the strip does not select words
       head.append(btn); set(!open[key]); });
     const all=shut=>{ document.querySelectorAll('.wrap .card.collapsible').forEach(card=>{ const holder=card.closest('[data-tab]'); if(holder&&holder.classList.contains('tab-off')) return; card.classList.toggle('collapsed',shut); const b=card.querySelector(':scope > .card-head > .col-btn'); if(b) b.setAttribute('aria-expanded',String(!shut)); const k=card.id||card.querySelector('h2').textContent.trim(); if(shut) delete open[k]; else open[k]=1; }); keep(); };
     el('colAll').onclick=()=>all(true); el('expAll').onclick=()=>all(false);
