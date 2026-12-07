@@ -97,8 +97,19 @@ if [ "$AUTO" = "yes" ]; then
     | aws ssm put-parameter --name "/$STACK/config" --type String --overwrite --value file:///dev/stdin >/dev/null
   PROVIDER=$(aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?ends_with(Arn, '/token.actions.githubusercontent.com')].Arn | [0]" --output text)
   [ "$PROVIDER" != "None" ] || PROVIDER=""
-  if aws cloudformation deploy --stack-name "$STACK-ci" --template-file aws/ci-role.yaml --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
-       --parameter-overrides "Repository=$REPOSITORY" "DashboardStack=$STACK" "DirectoryPoolId=$S_POOL" "DirectoryRegion=$POOL_REGION" "ExistingProviderArn=$PROVIDER"; then
+  # If this stack created the account's GitHub sign-in provider itself, it keeps it (naming it "existing" would delete it).
+  if aws cloudformation describe-stack-resource --stack-name "$STACK-ci" --logical-resource-id GitHubProvider >/dev/null 2>&1; then PROVIDER=""; fi
+  # GitHub identifies a run by the repository's name and by two permanent numbers: its owner's and its own.
+  IDS=${GITHUB_REPOSITORY_IDS:-}          # "owner-number repository-number"; looked up from GitHub when not given
+  [ -n "$IDS" ] || IDS=$(curl -fsS -m 20 -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPOSITORY" 2>/dev/null \
+                          | python3 -c 'import json,sys; r=json.load(sys.stdin); print(int(r["owner"]["id"]), int(r["id"]))' 2>/dev/null || true)
+  [ -n "$IDS" ] || { [ "$REPOSITORY" != "crpozo/helixona-billing-dashboard" ] || IDS="28877839 1427690268"; }      # these never change
+  if [ -z "$IDS" ]; then
+    echo "   GitHub could not be asked for the numbers of $REPOSITORY (is it private?). Give them as GITHUB_REPOSITORY_IDS=\"<owner number> <repository number>\"."
+    echo "   Automatic deployment was not switched on. The dashboard is deployed by hand below; nothing else is affected."
+    AUTO=failed
+  elif aws cloudformation deploy --stack-name "$STACK-ci" --template-file aws/ci-role.yaml --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+       --parameter-overrides "Repository=$REPOSITORY" "RepositoryOwnerId=${IDS%% *}" "RepositoryId=${IDS##* }" "DashboardStack=$STACK" "DirectoryPoolId=$S_POOL" "DirectoryRegion=$POOL_REGION" "ExistingProviderArn=$PROVIDER"; then
     ROLE="arn:aws:iam::$ACCOUNT:role/helixona-ci-dashboard-deploy"
   else
     echo "   Automatic deployment could not be switched on (reason above). The dashboard is deployed by hand below; nothing else is affected."

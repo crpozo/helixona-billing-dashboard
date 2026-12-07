@@ -43,6 +43,13 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-west-2
           mask-aws-account-id: true
+      - name: How this run identified itself (only if AWS refused it)
+        if: failure()
+        run: |
+          # To compare with the trust rule of the role in aws/ci-role.yaml. Only the name the run goes by is printed
+          # (repository and branch, public facts); the token itself is never printed.
+          curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | python3 -c 'import base64, json, sys; p = json.load(sys.stdin)["value"].split(".")[1]; c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))); print("sub:", c.get("sub")); print("aud:", c.get("aud"))'
       - name: Settings kept in the AWS account
         run: |
           aws ssm get-parameter --name /helixona-dashboard/config --query Parameter.Value --output text > aws/config.env

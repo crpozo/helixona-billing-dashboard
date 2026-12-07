@@ -19,6 +19,14 @@ Parameters:
     Type: String
     Default: crpozo/helixona-billing-dashboard
     AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  RepositoryOwnerId:
+    Type: String
+    Description: GitHub's permanent number of the repository's owner. Part of how the repository's runs identify themselves
+    AllowedPattern: '^[0-9]{1,20}$'
+  RepositoryId:
+    Type: String
+    Description: GitHub's permanent number of the repository itself
+    AllowedPattern: '^[0-9]{1,20}$'
   Branch:
     Type: String
     Default: main
@@ -110,7 +118,12 @@ Resources:
             Condition:
               StringEquals:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
-                'token.actions.githubusercontent.com:sub': !Sub 'repo:${Repository}:ref:refs/heads/${Branch}'
+                # GitHub names a run by owner and repository WITH their permanent numbers (repositories created after
+                # July 15, 2026), so a deleted and re-registered name can never pass for this repository.
+                'token.actions.githubusercontent.com:sub': !Sub
+                  - 'repo:${Owner}@${RepositoryOwnerId}/${Name}@${RepositoryId}:ref:refs/heads/${Branch}'
+                  - Owner: !Select [0, !Split ['/', !Ref Repository]]
+                    Name: !Select [1, !Split ['/', !Ref Repository]]
       Policies:
         - PolicyName: deploy-the-dashboard
           PolicyDocument:

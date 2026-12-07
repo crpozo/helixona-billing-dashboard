@@ -138,7 +138,10 @@ commit that was deployed and when. It holds nothing else.
 What it is allowed to do is written in `aws/ci-role.yaml`:
 
 - only runs of this repository's `main` branch can use it; forks and pull requests cannot, and no key or password
-  is stored anywhere (GitHub proves where the run comes from each time);
+  is stored anywhere (GitHub proves where the run comes from each time). The repository is recognised by its name
+  together with GitHub's permanent numbers for it and for its owner, which is how GitHub identifies runs of
+  repositories created after July 15, 2026; `admin_setup.sh` looks the numbers up. If AWS ever refuses a run, the
+  run's log shows the name it presented, to compare with the role's trust rule;
 - it can change the dashboard's own resources, in the dashboard's region only;
 - in the Assistant's directory it can only look up ids: it cannot touch accounts, groups or registrations, and it
   cannot read any secret;
