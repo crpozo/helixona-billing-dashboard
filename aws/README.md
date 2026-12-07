@@ -64,7 +64,7 @@ server-side check (`aws/site/auth.py`, a port of the Assistant's `auth/password.
   a session. Anyone else is told their account is correct but has no access to the company overview;
 - **the authenticator code is asked once per browser, not every time.** After one complete sign-in the dashboard
   remembers that browser and lets it in by itself: no code and no password. Each use renews it. It is forgotten
-  after 30 days without opening the dashboard (`TRUST_DEVICE_DAYS`), when the person presses "Sign out", and as
+  after a year without opening the dashboard (`TRUST_DEVICE_DAYS`, 365 by default), when the person presses "Sign out", and as
   soon as the account is disabled or taken out of the group. `TRUST_DEVICE_DAYS=0` switches this off and asks for
   the code at every sign-in. This is the dashboard's own behaviour: the Assistant is a separate application and
   keeps asking for the code at every sign-in. Note what it means: anyone who can use a remembered browser on an

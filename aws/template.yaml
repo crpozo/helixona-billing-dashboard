@@ -69,7 +69,7 @@ Parameters:
     Description: Seconds without any activity after which a session ends (7200 is two hours, so a working day needs one sign-in)
   TrustDeviceDays:
     Type: String
-    Default: '30'
+    Default: '365'
     AllowedPattern: '^[0-9]{1,3}$'
     Description: After a full sign-in the browser is remembered and the authenticator code is not asked again on it. It is forgotten after this many days without use (0 turns this off and asks every time)
   ArtifactBucket:
