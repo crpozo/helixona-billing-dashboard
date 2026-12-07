@@ -10,7 +10,7 @@ import argparse, collections, datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 RECIPIENTS = ['tom@helixona.com', 'cassandra@helixona.com', 'vignesh@helixona.com', 'karina@helixona.com', 'shibani@helixona.com', 'carlos@mindfultech.ec']
-DASHBOARD = 'https://crpozo.github.io/helixona-billing-dashboard/'
+DASHBOARD = 'https://dashboard.helixona.com/'
 # The scheduled job in AWS sets these instead of editing the file.
 if os.environ.get('HELIXONA_REPORT_TO'): RECIPIENTS = [x.strip() for x in os.environ['HELIXONA_REPORT_TO'].split(',') if x.strip()]
 if os.environ.get('HELIXONA_DASHBOARD_URL'): DASHBOARD = os.environ['HELIXONA_DASHBOARD_URL']
@@ -66,7 +66,8 @@ def main():
     out = []
     out.append('To: ' + ', '.join(RECIPIENTS)); out.append(f'Subject: Weekly billing report, week of {monday.strftime("%b %-d")} – {sunday.strftime("%b %-d")}'); out.append('')
     out.append('Hi all,'); out.append('')
-    out.append(f'Below are the answers to the weekly questions for {monday.strftime("%B %-d")} – {sunday.strftime("%B %-d, %Y")}. Sources: eCW claim-level export (report 361.05) run {as_of}; F&M Bank statements through {bank_last}; insurance checks scanned into SharePoint and reconciled against eCW' + (f' on {CK["reconciledAt"][:10]}' if CK else '') + f'. Everything here is also on the dashboard ({DASHBOARD}) with the "Last week" filter; click any figure there to see how it is built.')
+    out.append(f'Below are the answers to the weekly questions for {monday.strftime("%B %-d")} – {sunday.strftime("%B %-d, %Y")}. Sources: eCW claim-level export (report 361.05) run {as_of}; F&M Bank statements through {bank_last}; insurance checks scanned into SharePoint and reconciled against eCW' + (f' on {CK["reconciledAt"][:10]}' if CK else '') + f'. Everything here is also on the dashboard with the "Last week" filter; click any figure there to see how it is built.')
+    out.append(''); out.append(f'For more detail, open the dashboard: {DASHBOARD}. Sign in with your usual Helixona account, the same email and password you use at ai.helixona.com. It is one account for every Helixona application, this one and the ones to come.')
     if stale: out.append(''); out.append('DATA NOTE: ' + '; '.join(stale) + '.')
     # key metrics: unlocked and unbilled claims (each claim counted once; from the open-work block of data.js)
     OW = D.get('openWork'); ow = None
