@@ -8,8 +8,8 @@
 #     cp aws/config.example.env aws/config.env      # once, then fill it in
 #     bash aws/deploy.sh
 #
-# It is safe to run again: it only changes what is different. It never overwrites the figures that are already
-# in the bucket (data.js, checks.js); those belong to the refresh job once the dashboard is live.
+# It is safe to run again: it only changes what is different. The eCW figures (data.js, checks.js) are published from
+# the repository each time; finance.js and inquiries.js belong to the refresh job in AWS and are never overwritten.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -183,7 +183,14 @@ VERSION=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 printf '{"commit": "%s", "deployed": "%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   | aws s3 cp --quiet --content-type application/json - "s3://$BUCKET/site/public/version.json"
 echo "   version $VERSION"
-for f in data.js checks.js finance.js inquiries.js; do
+# The eCW figures are built from the reports handed over in the repository's working session and committed there
+# (aggregated, no patient detail), so the repository's copy is the one the dashboard shows.
+for f in data.js checks.js; do
+  [ -f "$f" ] || continue
+  aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store "$f" "s3://$BUCKET/site/$f"; echo "   $f: published from the repository"
+done
+# These two are filled inside AWS (QuickBooks and the tracker workbook): never overwritten from here.
+for f in finance.js inquiries.js; do
   [ -f "$f" ] || continue
   if aws s3api head-object --bucket "$BUCKET" --key "site/$f" >/dev/null 2>&1; then echo "   $f: kept the one already in the bucket"
   else aws s3 cp --quiet "$f" "s3://$BUCKET/site/$f"; echo "   $f: seeded from the repository"; fi

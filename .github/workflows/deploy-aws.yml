@@ -5,7 +5,7 @@ name: Dashboard on AWS
 on:
   push:
     branches: [main]
-    paths: ['aws/**', 'scripts/**', 'index.html', 'logo-on-*.png', '.github/workflows/deploy-aws.yml']
+    paths: ['aws/**', 'scripts/**', 'index.html', 'data.js', 'checks.js', 'logo-on-*.png', '.github/workflows/deploy-aws.yml']
   workflow_dispatch:
 
 permissions:

@@ -120,7 +120,7 @@ cd ~/helixona-billing-dashboard && git pull && bash aws/admin_setup.sh
 dashboard with the Assistant's directory of accounts (one more application and the `dashboard` group; nothing about
 the Assistant is changed), stores that registration's secret where only the dashboard can read it, offers to switch
 on automatic deployment, and deploys. The very first deployment requests the certificate and prints one DNS record
-to add; it stops there until the record exists. A deployment never overwrites the figures already in the bucket.
+to add; it stops there until the record exists. Each deployment publishes the repository's `data.js` and `checks.js` (the eCW figures, built from the reports and committed, aggregated only); `finance.js` and `inquiries.js` are filled inside AWS and are never overwritten.
 
 Run it again when the sign-in settings change **or when a new version adds permissions** (it says so in the notes
 of that version): it brings the cap on the dashboard's roles up to date and deploys. Everything else is applied by
