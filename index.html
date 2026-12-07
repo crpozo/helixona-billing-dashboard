@@ -416,6 +416,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       <div class="legend"><span class="pill todo" id="qbPill">Not connected yet</span></div>
     </div>
     <div class="pl" id="qbTable" style="margin-top:12px"></div>
+    <div id="qbYtd" style="margin-top:16px" hidden></div>
+    <div class="note" id="qbNotes" hidden></div>
     <div class="todo-note" id="qbEmpty"><strong>Waiting for QuickBooks.</strong> Total income by source, monthly expenses by category and net profit or loss come from the QuickBooks Profit and Loss report (Accounting method: Cash · Display columns by: Months). Until it is loaded, the table above shows the same three questions from the bank statements, where “money out” is one total with no categories. <a class="private-only" href="connections" hidden>Connect QuickBooks</a></div>
   </section>
 
@@ -430,6 +432,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       <div><div class="eyebrow" style="color:var(--gold-2)">QuickBooks</div><h2>Money customers owe, by how late it is</h2><p class="hint" id="qbArHint"></p></div>
     </div>
     <div id="qbArTable" style="margin-top:12px"></div>
+    <div id="qbArPayers" style="margin-top:16px" hidden></div>
   </section>
 
   <!-- ===== New patient journey tab ===== -->
@@ -1876,6 +1879,12 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     if(Q&&Q.months&&Q.lines){ el('qbEmpty').hidden=true; el('qbPill').textContent=`QuickBooks · ${Q.basis||'Cash'} basis`; el('qbPill').className='pill'; plTable(el('qbTable'),Q,finGran,finMode);
       el('qbHint').textContent=`QuickBooks Profit and Loss, ${Q.basis||'cash'} basis, ${fmt.monthLong(Q.months[0])} to ${fmt.monthLong(Q.months[Q.months.length-1])}${Q.asOf?' · exported '+Q.asOf:''}. Uses the same Month / Quarter / Year and comparison switches as the table above.`; }
     else { el('qbEmpty').hidden=false; el('qbTable').innerHTML=''; }
+    // year to date by account, when the export carries the accounts as one total and not month by month
+    const Y=Q&&Q.ytd; el('qbYtd').hidden=!Y; el('qbYtd').innerHTML='';
+    if(Y){ const base=(Y.lines.find(L=>L.base)||{}).value; el('qbYtd').append(h('h3',{style:'margin:0 0 4px',text:'Year to date by account'}),h('p',{class:'hint',style:'margin:0 0 10px',text:`${Y.period}. Costs and expenses are shown as negative amounts.`})); const box=h('div'); el('qbYtd').append(box);
+      table(box,[{label:'Line',render:r=>h('span',{style:'white-space:normal',text:r.name})},{label:'Year to date',num:1,render:r=>r.total?h('strong',{text:fmt.usd(r.value)}):fmt.usd(r.value)},{label:'Of income',num:1,render:r=>base?fmt.pct(Math.abs(r.value)/base):'–'}],Y.lines.map(L=>({...L,_class:L.total?'total':''})),{all:1}); }
+    const QN=Q&&Q.notes; el('qbNotes').hidden=!(QN&&QN.length); el('qbNotes').innerHTML='';
+    if(QN&&QN.length){ el('qbNotes').append(h('strong',{text:'Reading the books.'})); const ul=h('ul'); QN.forEach(([t,d])=>{ const li=h('li'); li.append(h('strong',{text:t+' '}),d); ul.append(li); }); el('qbNotes').append(ul); }
     const BS=Q&&Q.balanceSheet, AR=Q&&Q.arAging;
     el('qbBalanceSection').hidden=!BS; el('qbArSection').hidden=!AR;
     if(BS){ plTable(el('qbBalanceTable'),BS,finGran,finMode);
@@ -1883,7 +1892,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     if(AR){ const mx=Math.max(1,...AR.totals.map(Math.abs));
       table(el('qbArTable'),[{label:'How late',render:r=>h('strong',{text:r.k})},{label:'Amount owed',num:1,render:r=>fmt.usd(r.v)},{label:'Share',num:1,render:r=>r.total?'100%':fmt.pct(AR.total?r.v/AR.total:NaN)},{label:'',render:r=>r.total?'':inlineBar(Math.abs(r.v),mx)}],
         [...AR.buckets.map((k,i)=>({k:/^\d+\s*-\s*\d+$/.test(k)?k.replace(/\s*-\s*/,'–')+' days late':/^(\d+) and over$/i.test(k)?k.replace(/^(\d+) and over$/i,'$1 days late or more'):k==='Current'?'Not late yet':k,v:AR.totals[i]})),{k:'Total',v:AR.total,total:1,_class:'total'}],{all:1});
-      el('qbArHint').textContent=`From the QuickBooks “A/R aging summary” as of ${AR.asOf}: ${fmt.int(AR.customersWithBalance)} customers owe something; the five largest hold ${fmt.pct(AR.top5Share)} of it. Totals only: customer names stay in QuickBooks. This is what QuickBooks has invoiced; insurance claims are in the Billing tab.`; }
+      el('qbArHint').textContent=`From the QuickBooks “A/R aging summary” as of ${AR.asOf}: ${AR.customersWithBalance!=null?`${fmt.int(AR.customersWithBalance)} customers owe something; the five largest hold ${fmt.pct(AR.top5Share)} of it. `:''}Totals only: customer names stay in QuickBooks. This is what QuickBooks has invoiced; insurance claims are in the Billing tab.`;
+      const PY=AR.byPayer; el('qbArPayers').hidden=!PY; el('qbArPayers').innerHTML='';
+      if(PY){ const cols=PY.buckets; const rs=PY.rows.map(r=>({name:r[0],v:r.slice(1),t:r.slice(1).reduce((a,b)=>a+b,0)})); const tot={name:'Total',v:cols.map((_,i)=>rs.reduce((a,r)=>a+r.v[i],0)),_class:'total'}; tot.t=tot.v.reduce((a,b)=>a+b,0); const li=cols.length-1;
+        el('qbArPayers').append(h('h3',{style:'margin:0 0 10px',text:'By payer group'})); const box=h('div'); el('qbArPayers').append(box);
+        table(box,[{label:'Payer group',render:r=>h('strong',{text:r.name})},...cols.map((c,i)=>({label:c,num:1,render:r=>fmt.usd(r.v[i])})),{label:'Outstanding',num:1,render:r=>h('strong',{text:fmt.usd(r.t)})},{label:'Share',num:1,render:r=>fmt.pct(tot.t?r.t/tot.t:NaN)},{label:'Oldest column',num:1,render:r=>{ const sh=r.t?r.v[li]/r.t:NaN; return h('span',{class:'pill '+(sh<0.4?'good':sh<0.6?'warn':'crit'),text:fmt.pct(sh)}); }}],[...rs,tot],{all:1}); } }
   }
   const m5=m=>m.slice(4);
 
@@ -1895,30 +1908,30 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const sel=el('mktPeriod'); const all=IQ.months;
     if(!sel.options.length){ const years=[...new Set(all.map(m=>m.slice(0,4)))];
       [['all','All dates'],['3','Last 3 months'],['6','Last 6 months'],['12','Last 12 months'],...years.map(y=>['y'+y,'Year '+y])].forEach(([v,t])=>sel.append(h('option',{value:v,text:t})));
-      sel.onchange=renderInquiries; el('mktPeriodWrap').hidden=false; }
+      sel.onchange=renderInquiries; el('mktPeriodWrap').hidden=!!IQ.summaryOnly; }
     const p=sel.value||'all'; const full=p==='all';
     const months=full?all:p[0]==='y'?all.filter(m=>m.startsWith(p.slice(1))):all.slice(-(+p));
-    const inP=new Set(full?[...all,'unknown']:months);
+    const inP=new Set(full?[...all,'unknown','all']:months);
     const O=IQ.outcomes, sum=o=>Object.values(o||{}).reduce((a,b)=>a+b,0);
-    const cells=k=>IQ.cells[k].filter(c=>inP.has(c[0]));
-    const byOutcome={}; cells('source').forEach(c=>{ byOutcome[c[2]]=(byOutcome[c[2]]||0)+c[3]; });
+    const cells=k=>(IQ.cells[k]||[]).filter(c=>inP.has(c[0]));
+    const byOutcome={}; if(IQ.summaryOnly) Object.assign(byOutcome,IQ.outcomeTotal); else cells('source').forEach(c=>{ byOutcome[c[2]]=(byOutcome[c[2]]||0)+c[3]; });
     const total=sum(byOutcome), appr=byOutcome['Approved']||0;
     const stepN=k=>[...inP].reduce((a,m)=>a+((IQ.stepsByMonth[m]||{})[k]||0),0);
-    const days=[].concat(...months.map(m=>IQ.daysToFirstAppt[m]||[])).sort((a,b)=>a-b); const med=days.length?days[Math.floor((days.length-1)/2)]:null;
+    const days=[].concat(...months.map(m=>IQ.daysToFirstAppt[m]||[])).sort((a,b)=>a-b); const T1=IQ.summaryOnly&&IQ.timing&&IQ.timing.inquiryToFirstAppt; const med=T1?T1.medianDays:days.length?days[Math.floor((days.length-1)/2)]:null;
     const lost=(byOutcome['Rejected']||0)+(byOutcome['Abandoned']||0), open=total-appr-lost-(byOutcome['Paused- Pt Requested']||0);
     const share=n=>total?fmt.pct(n/total):'—';
     tiles(el('kpisMkt'),[
-      {l:'Inquiries',v:fmt.int(total),d:full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:`${months.length} month${months.length===1?'':'s'}`},
+      {l:'Inquiries',v:fmt.int(total),d:IQ.summaryOnly?'all rows in the tracker':full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:`${months.length} month${months.length===1?'':'s'}`},
       {l:'Approved',v:fmt.int(appr),d:`${share(appr)} of inquiries`},
       {l:'First appointment set',v:fmt.int(stepN('first_appt')),d:`${fmt.int(stepN('scheduled'))} with scheduling complete`},
-      {l:'Inquiry to first appointment',v:med==null?'—':med+' days',d:med==null?'no first appointments in this period':`median of ${days.length} patients`},
+      {l:'Inquiry to first appointment',v:med==null?'—':med+' days',d:med==null?'no first appointments in this period':T1?`median · middle half ${T1.p25}–${T1.p75} days`:`median of ${days.length} patients`},
       {l:'Rejected or abandoned',v:fmt.int(lost),d:`${fmt.int(byOutcome['Rejected']||0)} rejected · ${fmt.int(byOutcome['Abandoned']||0)} abandoned`},
       {l:'Paused or still open',v:fmt.int(total-appr-lost),d:`${fmt.int(byOutcome['Paused- Pt Requested']||0)} paused by the patient · ${fmt.int(Math.max(0,open))} in review`}]);
     el('mktPill').hidden=true; el('mktNote').hidden=true;
     el('mktHint').textContent=`From the admissions tracker as of ${IQ.asOf}: ${fmt.int(IQ.inquiries)} inquiries in all. Only counts are shown here; names stay in the tracker.`;
     // by month
     const mrows=months.slice().reverse().map(m=>({name:fmt.monthLong(m),o:IQ.byMonthOutcome[m]||{}}));
-    if(full&&IQ.byMonthOutcome.unknown) mrows.push({name:'Date to check',o:IQ.byMonthOutcome.unknown,_class:'other'});
+    if(full&&IQ.byMonthOutcome.unknown) mrows.push({name:IQ.summaryOnly?'Outside these months':'Date to check',o:IQ.byMonthOutcome.unknown,_class:'other'});
     const tot={}; mrows.forEach(r=>O.forEach(k=>{ tot[k]=(tot[k]||0)+(r.o[k]||0); })); mrows.push({name:'Total',o:tot,_class:'total'});
     table(el('mktMonths'),[{label:'Month received',render:r=>h('strong',{text:r.name})},{label:'Inquiries',num:1,render:r=>fmt.int(sum(r.o))},
       ...O.map(k=>({label:k,num:1,render:r=>r.o[k]?fmt.int(r.o[k]):'–'})),{label:'Approved %',num:1,render:r=>fmt.pct(sum(r.o)?(r.o['Approved']||0)/sum(r.o):NaN)}],mrows);
@@ -1943,14 +1956,17 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const other=o=>sum(o)-(o['Approved']||0)-(o['Rejected']||0)-(o['Abandoned']||0);
     const wrows=Object.keys(bw).map(k=>({k,o:bw[k],n:sum(bw[k]),_class:k==='Not recorded'?'other':''})).sort((a,b)=>(a.k==='Not recorded')-(b.k==='Not recorded')||b.n-a.n);
     const names={insurance:'Insurance (grouped)',county:'County',level:'Level',priority:'Priority',rh:'RH PT'};
+    document.querySelectorAll('#mktWhoBy button').forEach(b=>{ b.hidden=!IQ.cells[b.dataset.v]; });
+    if(wrows.length&&wrows.every(r=>Object.keys(r.o).every(k=>k===''))){ table(el('mktWho'),[{label:names[mktBy],render:r=>h('strong',{text:r.k})},{label:'Inquiries',num:1,render:r=>fmt.int(r.n)},{label:'Share',num:1,render:r=>share(r.n)},{label:'',render:r=>inlineBar(r.n,total||1)}],wrows); } else
     table(el('mktWho'),[{label:names[mktBy],render:r=>h('strong',{text:r.k})},{label:'Inquiries',num:1,render:r=>fmt.int(r.n)},{label:'Approved',num:1,render:r=>fmt.int(r.o['Approved']||0)},
-      {label:'Rejected',num:1,render:r=>fmt.int(r.o['Rejected']||0)},{label:'Abandoned',num:1,render:r=>fmt.int(r.o['Abandoned']||0)},{label:'Paused or open',num:1,render:r=>fmt.int(other(r.o))},
+      {label:'Rejected',num:1,render:r=>fmt.int(r.o['Rejected']||0)},{label:'Abandoned',num:1,render:r=>fmt.int(r.o['Abandoned']||0)},{label:'Paused or open',num:1,render:r=>fmt.int(other(r.o))},...(IQ.scheduledBy&&IQ.scheduledBy[mktBy]?[{label:'Scheduling complete',num:1,render:r=>fmt.int(IQ.scheduledBy[mktBy][r.k]||0)}]:[]),
       {label:'Approved %',num:1,render:r=>fmt.pct(r.n?(r.o['Approved']||0)/r.n:NaN)}],wrows);
     // first appointments by their own date (not limited by the period of the inquiry)
-    const fm=Object.keys(IQ.firstApptByMonth).sort().reverse(); const maxF=Math.max(1,...fm.map(m=>IQ.firstApptByMonth[m]));
+    el('mktFirstSection').hidden=!Object.keys(IQ.firstApptByMonth).length; const fm=Object.keys(IQ.firstApptByMonth).sort().reverse(); const maxF=Math.max(1,...fm.map(m=>IQ.firstApptByMonth[m]));
     table(el('mktFirst'),[{label:'Month of the first appointment',render:r=>h('strong',{text:fmt.monthLong(r.m)+(r.m>IQ.asOf.slice(0,7)?' (ahead)':'')})},{label:'First appointments',num:1,render:r=>fmt.int(r.n)},
       {label:'Scheduling completed that month',num:1,render:r=>fmt.int(IQ.scheduledByMonth[r.m]||0)},{label:'',render:r=>inlineBar(r.n,maxF,'c')}],fm.map(m=>({m,n:IQ.firstApptByMonth[m]})));
     const q=IQ.quality, notes=[];
+    if(IQ.notes){ const nb=el('mktNote'); nb.hidden=false; nb.className='note'; nb.innerHTML=''; nb.append(h('strong',{text:'Reading the tracker.'})); const ul=h('ul'); IQ.notes.forEach(([t,d])=>{ const li=h('li'); li.append(h('strong',{text:t+' '}),d); ul.append(li); }); nb.append(ul); }
     if(q.inquiryDateToCheck) notes.push(`${q.inquiryDateToCheck} inquiry has a received date outside the tracker’s period (a typing slip, most likely); it is in the totals and shown as “Date to check”.`);
     if(q.firstAppointmentsStillAhead) notes.push(`${q.firstAppointmentsStillAhead} first appointments are dated after ${IQ.asOf}: scheduled, not yet seen.`);
     notes.push('To confirm with admissions: what “NPP”, “EOC”, “Driver contract”, “Level” and “RH PT” stand for, so these labels can be written in full.');
