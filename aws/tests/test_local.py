@@ -167,6 +167,12 @@ class NobodyGetsInWithoutSigningIn(Base):
         for path in ("/public/../index.html", "/public/%2e%2e/data.js", "/public//x", "/public/missing.png"):
             self.assertIn(self.get(path)["statusCode"], (400, 404), path)
 
+    def test_which_version_is_live_can_be_read_without_signing_in(self):
+        self.s3.put_object(Bucket=BUCKET, Key="site/public/version.json", Body=b'{"commit": "abc1234", "deployed": "2026-12-07T14:00:00Z"}\n')   # what deploy.sh writes
+        r = self.get("/public/version.json")
+        self.assertEqual((r["statusCode"], json.loads(body(r))["commit"]), (200, "abc1234"))
+        self.assertEqual(r["multiValueHeaders"]["Cache-Control"], ["no-store"]); self.assertIn("application/json", r["multiValueHeaders"]["Content-Type"][0])
+
     def test_only_this_sites_own_page_can_ask_to_sign_in(self):
         good = {"email": "karina@example.com", "password": GOOD}
         self.assertEqual(self.post("/api/auth/password/signin", good, headers={"x-requested-with": ""})[0], 403)

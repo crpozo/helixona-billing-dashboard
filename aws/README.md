@@ -48,7 +48,7 @@ What is in the bucket:
 | `current/`, `archive/` | the latest and all earlier accepted reports | yes |
 | `private/worklist.xlsx` | the workbook with detail by patient, for signed-in users | yes |
 | `site/` | the pages and `data.js` / `checks.js` | no, totals only |
-| `site/public/` | the sign-in screen, its fonts and logo: the only folder served without signing in | no |
+| `site/public/` | the sign-in screen, its fonts and logo, and `version.json` (which commit is live and when it was deployed): the only folder served without signing in | no |
 | `reports/` | the weekly e-mails that were sent | no, totals only |
 | `pending/`, `rejected/` | files not processed (rejected ones are deleted after 30 days) | possibly |
 
@@ -131,6 +131,9 @@ of that version): it brings the cap on the dashboard's roles up to date and depl
 With it switched on, every change pushed to the repository's `main` branch is tested and then applied by GitHub
 (`.github/workflows/deploy-aws.yml`); nobody types commands. `admin_setup.sh` asks whether to switch it on and, if
 so, prints one value to paste into GitHub once (the repository variable `AWS_DEPLOY_ROLE_ARN`).
+
+Which version is live can be read without signing in: `https://<your domain>/public/version.json` shows the
+commit that was deployed and when. It holds nothing else.
 
 What it is allowed to do is written in `aws/ci-role.yaml`:
 

@@ -178,6 +178,11 @@ aws s3 cp --quiet aws/upload.html "s3://$BUCKET/site/upload.html"
 aws s3 cp --quiet aws/connections.html "s3://$BUCKET/site/connections.html"
 aws s3 cp --quiet --recursive aws/public "s3://$BUCKET/site/public"      # the sign-in screen, its fonts and the QR-code script
 aws s3 cp --quiet logo-on-dark.png "s3://$BUCKET/site/public/logo.png"
+# Which version is live, readable without signing in at /public/version.json (the code itself is public; no figures in it).
+VERSION=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+printf '{"commit": "%s", "deployed": "%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  | aws s3 cp --quiet --content-type application/json - "s3://$BUCKET/site/public/version.json"
+echo "   version $VERSION"
 for f in data.js checks.js finance.js inquiries.js; do
   [ -f "$f" ] || continue
   if aws s3api head-object --bucket "$BUCKET" --key "site/$f" >/dev/null 2>&1; then echo "   $f: kept the one already in the bucket"
