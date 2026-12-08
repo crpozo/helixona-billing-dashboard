@@ -1813,7 +1813,20 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       return {name:t,sched:b[mi.visits],lost,att,later:Math.max(0,b[mi.visits]-lost-att),locked:b[mi.locked],open,claims:cl,wait:Math.max(0,att-cl)}; }).sort((a,b)=>b.sched-a.sched); }
   function renderAppointments(rows){
     const sel=el('apptKind'); if(!sel.options.length){ KINDS.forEach(([k,n])=>sel.append(h('option',{value:k,text:n}))); sel.onchange=()=>{ apptKind=sel.value; render(); }; }
-    const V=D.visits, box=el('apptSection'); if(!V||!V.byTypeStatus){ box.hidden=true; } else { box.hidden=false;
+    const V=D.visits, box=el('apptSection'); const filtered=!!(activeRange()||F.payer.get()||F.provider.get()||F.visit.get());
+    if(V&&V.byTypeStatus&&filtered){ box.hidden=false;
+      // a period, payer, provider or service is chosen: the schedule report has none of those, so the visits are counted from the claim report, which has all of them
+      const LOCKED=new Set(['IV Locked','Check Out']), ATT=new Set(ATTENDED), g={};
+      rows.forEach(c=>{ const t=D.dims.visit[c[K.visit]]; if(apptKind!=='all'&&kindOf(t)!==apptKind) return; const st=D.dims.vstatus[c[K.vstatus]]; if(!ATT.has(st)) return; const o=g[t]=g[t]||{name:t,att:0,locked:0,open:0,claims:0,wait:0}; const n=c[M.claims];
+        o.att+=n; if(LOCKED.has(st)) o.locked+=n; else o.open+=n; if(c[M.billed]>0) o.claims+=n; else o.wait+=n; });
+      const rs=Object.values(g).sort((a,b)=>b.att-a.att); const T={name:'Total',_class:'total'}; ['att','locked','open','claims','wait'].forEach(k=>T[k]=rs.reduce((a,r)=>a+r[k],0));
+      const kn=KINDS.find(k=>k[0]===apptKind)[1];
+      tiles(el('kpisAppt'),[{l:'Attended',v:fmt.int(T.att),d:`${kn} · visits in the claim report for this selection`},{l:'Note locked',v:fmt.int(T.locked),d:`${fmt.int(T.open)} attended but not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},{l:'Attended, no charge yet',v:fmt.int(T.wait),d:'visits in the claim report with nothing billed'}]);
+      el('apptHint').textContent=`Filtered view: ${rangeLabel()}${F.payer.get()?' · selected payers':''}${F.provider.get()?' · selected providers':''}${F.visit.get()?' · selected services':''}. Counted from the claims (report 361.05 of ${D.asOf}), which carry the date, payer and provider of each visit. Scheduled, cancelled and missed appointments exist only in the schedule report (13.07), which has no date or payer: to see them, set Period to “All data” and clear the other filters.`;
+      const num=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
+      table(el('apptTable'),[{label:'Type of appointment',key:'name'},{label:'Attended',num:1,render:r=>h('strong',{text:fmt.int(r.att)})},{label:'Note locked',...num('locked')},{label:'Attended, not closed',num:1,render:r=>r.open?h('span',{class:'pill warn',text:fmt.int(r.open)}):'–'},{label:'Billed claims',...num('claims')},{label:'Attended, no charge yet',num:1,render:r=>r.wait?h('span',{class:'pill '+(r._class?'warn':r.wait/Math.max(1,r.att)>0.2?'crit':'warn'),text:fmt.int(r.wait)}):'–'}],[...rs,T],{empty:'No visits of this kind in the claim report for this selection.'});
+      el('apptNote').innerHTML=`<strong>How to read it.</strong> “Attended” is every visit in Check-In, IV in session, IV Complete, IV Locked or Check Out that appears in the claim report for the period, payer, provider and service chosen above. A visit that was attended but has no claim row at all in eCW cannot be counted here; with “All data” and no other filter the table compares against the full schedule instead.`; }
+    else if(!V||!V.byTypeStatus){ box.hidden=true; } else { box.hidden=false;
       const rs=apptRows(apptKind); const T={name:'Total',_class:'total'}; ['sched','lost','att','later','locked','open','claims','wait'].forEach(k=>T[k]=rs.reduce((a,r)=>a+r[k],0));
       const kn=KINDS.find(k=>k[0]===apptKind)[1];
       tiles(el('kpisAppt'),[{l:'On the schedule',v:fmt.int(T.sched),d:`${kn} · ${fmt.int(T.lost)} cancelled, no-show or rescheduled`},{l:'Attended',v:fmt.int(T.att),d:`${fmt.pct(T.sched?T.att/T.sched:NaN)} of what was scheduled · ${fmt.int(T.open)} not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},{l:'Attended, no claim yet',v:fmt.int(T.wait),d:'still waiting to be billed'}]);
