@@ -141,11 +141,16 @@ def build_visits(path, as_of=None):
     bts = collections.defaultdict(collections.Counter)
     ATTENDED = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
     pset = collections.defaultdict(lambda: [set(), set(), set()])   # per visit type: patients scheduled, attended, with a cancelled / missed visit
+    att = collections.defaultdict(lambda: [0, 0])      # per visit type: visits attended, and how many of those have the note locked
     for r in recs:
         vt_, st_, k_ = visit_label(r[c["vt"]]), status_label(r[c["st"]]), kind(r[c["st"]])
         if k_ == "kept": bts[vt_][st_] += int(r[c["n"]])
         ps = pset[vt_]; ps[0].add(r[c["pat"]])
-        if k_ == "kept" and st_ in ATTENDED: ps[1].add(r[c["pat"]])
+        # attended: the status says so, or the note is locked (office visits are often locked while the status still reads
+        # Pending or shows the reminder that was sent)
+        lk = int(r[c["locked"]] or 0)
+        if k_ == "kept" and (st_ in ATTENDED or lk):
+            ps[1].add(r[c["pat"]]); att[vt_][0] += int(r[c["n"]]); att[vt_][1] += min(lk, int(r[c["n"]]))
         if k_ != "kept": ps[2].add(r[c["pat"]])
     return {"source": "13.07 - Visit Counts", "asOf": as_of or datetime.date.today().isoformat(), "measures": M,
             "total": agg(lambda r: "all")["all"], "patients": len({r[c["pat"]] for r in recs}),
@@ -153,6 +158,8 @@ def build_visits(path, as_of=None):
             "byType": agg(lambda r: visit_label(r[c["vt"]])),
             # appointments that were kept, by visit type and status: shows visits attended but never locked (no claim yet)
             "byTypeStatus": {k: dict(v) for k, v in bts.items()},
+            # visits attended per visit type: [attended, of those with the note locked]
+            "byTypeAttended": {k: list(v) for k, v in att.items()},
             # distinct patients per visit type: [on the schedule, attended at least once, never attended and at least one cancelled/no-show]
             "byTypePatients": {k: [len(v[0]), len(v[1]), len((v[0] - v[1]) & v[2])] for k, v in pset.items()}}
 
