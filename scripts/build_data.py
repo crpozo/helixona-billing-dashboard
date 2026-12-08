@@ -186,6 +186,20 @@ def build_visits(path, as_of=None):
             "byTypePatients": {k: [len(v[0]), len(v[1]), len((v[0] - v[1]) & v[2])] for k, v in pset.items()}}
 
 
+def visits_delta(prev_path, new_path, prev_as_of, new_as_of):
+    """Visits that became attended between two runs of the 13.07 report, per visit type: [attended, of those with the note locked].
+    The report carries no appointment date, so comparing two runs is the only exact way to place a visit in time."""
+    def load(path):
+        rows, hi, H = sheet(path); e, st, vt, lk = (H.index(x) for x in ("Encounter ID", "Visit Status", "Visit Type", "Locked Visits"))
+        ATT = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
+        return {str(r[e]): (visit_label(r[vt]), int(r[lk] or 0), status_label(r[st]) in ATT or bool(int(r[lk] or 0)))
+                for r in rows[hi + 1:] if r[e] is not None and r[st] and r[vt]}
+    A, B = load(prev_path), load(new_path); d = collections.defaultdict(lambda: [0, 0])
+    for k, (vt_, lk_, att_) in B.items():
+        if att_ and not (k in A and A[k][2]): d[vt_][0] += 1; d[vt_][1] += 1 if lk_ else 0
+    return {"from": prev_as_of, "to": new_as_of, "byType": {k: v for k, v in sorted(d.items())}}
+
+
 def build_denials(path, as_of=None):
     """Aggregate the eCW 36.22 Claim Level Denials (patient x payer x visit status) by payer and by visit status."""
     rows, hi, H = sheet(path)
@@ -256,6 +270,8 @@ def main():
     ap.add_argument("--out", default="data.js")
     ap.add_argument("--aging", default=None, help="optional eCW 31.01 Aging Summary Analysis export")
     ap.add_argument("--visits", default=None, help="optional eCW 13.07 Visit Counts export")
+    ap.add_argument("--visits-prev", default=None, help="the previous 13.07 export, to record which visits became attended since then")
+    ap.add_argument("--visits-prev-as-of", default=None, help="run date (YYYY-MM-DD) of --visits-prev")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
     ap.add_argument("--bank", default=None, help="optional bank.json produced by scripts/build_bank.py")
@@ -263,7 +279,13 @@ def main():
 
     def extras(out):
         if a.aging: out["aging"] = build_aging(a.aging, a.reports_as_of)
-        if a.visits: out["visits"] = build_visits(a.visits, a.reports_as_of)
+        if a.visits:
+            log = (out.get("visits") or {}).get("log", [])
+            out["visits"] = build_visits(a.visits, a.reports_as_of)
+            if a.visits_prev and a.visits_prev_as_of:
+                step = visits_delta(a.visits_prev, a.visits, a.visits_prev_as_of, out["visits"]["asOf"])
+                log = [x for x in log if x["to"] != step["to"]] + [step]
+            if log: out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
 
     def write(out):
