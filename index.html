@@ -152,6 +152,8 @@ rect.bar:hover,rect.bar:focus{opacity:.78;outline:none}
 .tip .k{display:inline-flex;align-items:center;gap:6px;opacity:.85}
 .tip .k i{width:12px;height:2px;border-radius:1px;display:inline-block}
 .table-wrap{overflow-x:auto;margin:0 -8px;padding:0 8px}
+#modTable .table-wrap{margin:0;padding:0}
+#modTable th:first-child,#modTable td:first-child{position:sticky;left:0;background:var(--surface);z-index:1;box-shadow:1px 0 0 var(--border)}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
 td:first-child,th:first-child{white-space:nowrap;padding-left:4px}
 th,td{padding:12px 10px;text-align:left;border-bottom:1px solid var(--grid);vertical-align:middle}
@@ -1267,8 +1269,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const T={name:'Total',_class:'total',total:live.reduce((a,c)=>a+c[M.claims],0),_iv:live.filter(c=>IV_FAMILIES.includes(MOD_IDX[c[K.visit]])).reduce((a,c)=>a+c[M.claims],0)}; colsK.forEach(k=>T[k]=tot[k]); trows.push(T);
     const prevOf=i=>trows[i+1]&&!trows[i+1]._class?trows[i+1]:null;
     const cell=(r,k,i)=>{ const v=r[k]||0; if(r._class) return fmt.int(v); const p=prevOf(i); const d=p?v-(p[k]||0):0; const s=h('span'); s.append(fmt.int(v)); if(p&&d){ s.append(h('small',{style:'color:'+(d>0?'var(--ok)':'var(--bad)')+';margin-left:4px',text:(d>0?'+':'−')+Math.abs(d)})); } return s; };
-    const cols=[{label:byWeek?'Week':'Month',key:'name'},...(mode==='families'?[{label:'All IVs',num:1,render:(r)=>{ const i=trows.indexOf(r); return cell(r,'_iv',i); }}]:[]),...colsK.map(k=>({label:k,num:1,render:r=>cell(r,k,trows.indexOf(r))})),{label:'All encounters',num:1,render:r=>cell(r,'total',trows.indexOf(r))}];
-    table(el('modTable'),cols,trows,{empty:'No encounters in this selection.'});
+    // treatments down the side, periods across the top (oldest on the left), total last
+    const per=trows.filter(r=>!r._class).reverse();
+    const lines=[...(mode==='families'?[{name:'All IVs',k:'_iv',_class:'total'}]:[]),...colsK.map(k=>({name:k,k})),{name:'All encounters',k:'total',_class:'total'}];
+    const pcell=(L,pi)=>{ const v=per[pi][L.k]||0; const s=h('span'); s.append(v?fmt.int(v):'–'); const d=pi?v-(per[pi-1][L.k]||0):0; if(d) s.append(h('small',{style:'color:'+(d>0?'var(--ok)':'var(--bad)')+';margin-left:4px',text:(d>0?'+':'−')+Math.abs(d)})); return s; };
+    const cols=[{label:apptKind==='iv'?'IV':'Treatment',render:L=>h('strong',{text:L.name})},...per.map((p,pi)=>({label:p.name,num:1,render:L=>pcell(L,pi)})),{label:'Total',num:1,render:L=>h('strong',{text:fmt.int(T[L.k]||0)})}];
+    table(el('modTable'),cols,per.length?lines:[],{empty:'No encounters in this selection.',all:1});
+    const mw=el('modTable').querySelector('.table-wrap'); if(mw) mw.scrollLeft=mw.scrollWidth;
     el('modToggle').hidden=apptKind!=='all';
     el('modHint').textContent=`${apptKind==='all'?'':KINDS.find(k=>k[0]===apptKind)[1]+' only. '}Claims in eCW by date of service (report 361.05), one per claim, cancelled and no-show left out. This is not a count of appointments: a claim exists only once the visit note is locked, so the latest weeks are incomplete and rise as notes get locked.${modOpenNote()} ${mode==='families'?'Columns group the eCW visit types into modalities; switch to “Every visit type” to see the raw types.':'One column per eCW visit type, as named in eCW.'} Small figures show the change from the previous ${byWeek?'week':'month'}. Follows every filter.`;
   }
