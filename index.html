@@ -152,6 +152,8 @@ rect.bar:hover,rect.bar:focus{opacity:.78;outline:none}
 .tip .k{display:inline-flex;align-items:center;gap:6px;opacity:.85}
 .tip .k i{width:12px;height:2px;border-radius:1px;display:inline-block}
 .table-wrap{overflow-x:auto;margin:0 -8px;padding:0 8px}
+#modTable .table-wrap,.pivot .table-wrap{margin:0;padding:0}
+#modTable th:first-child,#modTable td:first-child,.pivot th:first-child,.pivot td:first-child{position:sticky;left:0;background:var(--surface);z-index:1;box-shadow:1px 0 0 var(--border)}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
 td:first-child,th:first-child{white-space:nowrap;padding-left:4px}
 th,td{padding:12px 10px;text-align:left;border-bottom:1px solid var(--grid);vertical-align:middle}
@@ -384,6 +386,9 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <h3 style="margin:24px 0 4px;font-size:16px;font-weight:600">By type of appointment</h3>
     <p class="hint" style="margin:2px 0 10px">Every visit type in the selected group. “Attended, no claim yet” is attended appointments minus billed claims: the visits still waiting to be billed.</p>
     <div id="apptTable"></div>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:22px 0 4px"><h3 style="margin:0" id="apptTrendTitle">Trend over time</h3><span class="segx" id="apptGran" role="group" aria-label="Step"><button type="button" data-v="month" class="on">Month by month</button><button type="button" data-v="week">Week by week</button></span></div>
+    <p class="hint" id="apptTrendHint" style="margin:2px 0 10px"></p>
+    <div id="apptTrend"></div>
     <div class="note" id="apptNote"></div>
   </section>
   <section class="card section" id="npSection" data-tab="appointments">
@@ -1010,6 +1015,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     node.addEventListener('pointerenter',show); node.addEventListener('pointermove',moveTip); node.addEventListener('pointerleave',hideTip);
     node.addEventListener('click',e=>{ if(matchMedia('(hover: none)').matches){ e.stopPropagation(); if(tip.style.display==='block'){ hideTip(); } else show(e); } });
     node.setAttribute('tabindex','0'); node.addEventListener('focus',e=>{ const r=node.getBoundingClientRect(); show({clientX:r.left,clientY:r.bottom}); }); node.addEventListener('blur',hideTip); };
+  // names down the side, periods across the top (oldest on the left), total last; small figures = change from the period before
+  function pivot(node, corner, periods, lines, opts={}){
+    node.classList.add('pivot'); const val=(L,p)=>L.get(p)||0;
+    const cell=(L,pi)=>{ const v=val(L,periods[pi]); if(L.fmt) return L.fmt(v,periods[pi]); const s=h('span'); s.append(v?fmt.int(v):'–'); const d=opts.delta&&pi?v-val(L,periods[pi-1]):0; if(d) s.append(h('small',{style:'color:'+(d>0?'var(--ok)':'var(--bad)')+';margin-left:4px',text:(d>0?'+':'−')+Math.abs(d)})); return s; };
+    const cols=[{label:corner,render:L=>h('strong',{text:L.name})},...periods.map((p,pi)=>({label:p.name,num:1,render:L=>cell(L,pi)})),{label:'Total',num:1,render:L=>h('strong',{text:L.total?L.total(periods):fmt.int(periods.reduce((a,p)=>a+val(L,p),0))})}];
+    table(node,cols,periods.length?lines:[],{empty:opts.empty||'Nothing in this selection.',all:1});
+    const w=node.querySelector('.table-wrap'); if(w) w.scrollLeft=w.scrollWidth; }
   function table(container, cols, rows, opts={}){
     container.innerHTML='';
     const wrap=h('div',{class:'table-wrap'}); container.append(wrap);
@@ -1027,6 +1039,16 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   const inlineBar = (v, max, cls) => { const d=h('div',{class:'inline-bar'}); d.append(h('i',{class:cls||'',style:`width:${max>0?Math.max(0,Math.min(100,v/max*100)):0}%`})); return d; };
   const ratePill = r => { if(!isFinite(r)) return h('span',{class:'pill',text:'—'}); if(r>1.2) return h('span',{class:'pill',text:'over 100%',title:'Payments posted exceed the net charges in this slice (e.g. copays on $0 claims)'}); const cls = r>=0.6?'good':r>=0.3?'warn':'crit'; return h('span',{class:'pill '+cls,text:fmt.pct(r)}); };
 
+  // The key under which D.patientsBy holds the distinct patients of the chosen period: a whole month, quarter, year or week, or everything. Null for any other range.
+  function periodKey(){ const r=activeRange(); if(!r) return 'all'; const [a,b]=r; const y=a.getFullYear(), m=a.getMonth(); const p2=x=>String(x).padStart(2,'0'); const lastOf=(yy,mm)=>new Date(yy,mm+1,0).getDate();
+    const sameDay=(d,yy,mm,dd)=>d.getFullYear()===yy&&d.getMonth()===mm&&d.getDate()===dd; const days=Math.round((b-a)/864e5);
+    if(a.getDate()===1&&sameDay(b,y,m,lastOf(y,m))) return `${y}-${p2(m+1)}`;
+    if(a.getDate()===1&&m%3===0&&sameDay(b,y,m+2,lastOf(y,m+2))) return `${y}-Q${m/3+1}`;
+    if(a.getDate()===1&&m===0&&b.getFullYear()===y&&(sameDay(b,y,11,31)||b>=DATA_END)) return String(y);
+    if(days===6&&a.getDay()===1) return iso(a);
+    return null; }
+  const patientsIn=(grp)=>{ const PB=D.patientsBy, k=periodKey(); return PB&&k&&PB[k]?(PB[k][grp]||0):(PB&&k?0:null); };
+
   // ---------- render ----------
   function render(){
     const rows = slice(); const T = totals(rows);
@@ -1039,6 +1061,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
 
     // KPIs
     const patients = (!payerSel&&!provSel&&!visitSel&&periodState.id==='all') ? D.patientCount
+                   : (!payerSel&&!provSel&&!visitSel&&patientsIn('')!=null) ? patientsIn('')
                    : (!provSel&&!visitSel&&periodState.id==='all'&&payerSel&&payerSel.size===1) ? (D.patientsByPayer[[...payerSel][0]]||null) : null;
     const isPatientPayer = i => /^(patient|self-pay)$/i.test(D.dims.payer[i]);
     const patStatus = D.dims.status.indexOf('PAT');
@@ -1054,7 +1077,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {l:'Contractual adjustments', v:fmt.usd(T.contractual), d:`${fmt.pct(T.billed>0?T.contractual/T.billed:NaN)} of billed`, c:S.s3},
       {l:'Write-offs', v:fmt.usd(T.writeoff), d:`${fmt.pct(T.billed>0?T.writeoff/T.billed:NaN)} of billed`, c:S.s4},
       {l:'Balance still due', v:fmt.usd(T.balanceDue), d:`Insurance ${fmt.usd(split.ins)} · Patient ${fmt.usd(split.pat)}`},
-      {l:'Patients', v:patients==null?'—':fmt.int(patients), d:patients==null?'shown for all dates (whole practice or one payer)':'distinct patient accounts'},
+      {l:'Patients', v:patients==null?'—':fmt.int(patients), d:patients==null?'shown for a whole week, month, quarter or year, without other filters':'distinct patients, each counted once'},
     ];
     LAST={rows,T,bank,split}; const cashTile=kp.find(k=>k.l==='Cash received')||null; kpiTiles(el('kpis'), kp.filter(k=>k!==cashTile));
 
@@ -1267,8 +1290,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const T={name:'Total',_class:'total',total:live.reduce((a,c)=>a+c[M.claims],0),_iv:live.filter(c=>IV_FAMILIES.includes(MOD_IDX[c[K.visit]])).reduce((a,c)=>a+c[M.claims],0)}; colsK.forEach(k=>T[k]=tot[k]); trows.push(T);
     const prevOf=i=>trows[i+1]&&!trows[i+1]._class?trows[i+1]:null;
     const cell=(r,k,i)=>{ const v=r[k]||0; if(r._class) return fmt.int(v); const p=prevOf(i); const d=p?v-(p[k]||0):0; const s=h('span'); s.append(fmt.int(v)); if(p&&d){ s.append(h('small',{style:'color:'+(d>0?'var(--ok)':'var(--bad)')+';margin-left:4px',text:(d>0?'+':'−')+Math.abs(d)})); } return s; };
-    const cols=[{label:byWeek?'Week':'Month',key:'name'},...(mode==='families'?[{label:'All IVs',num:1,render:(r)=>{ const i=trows.indexOf(r); return cell(r,'_iv',i); }}]:[]),...colsK.map(k=>({label:k,num:1,render:r=>cell(r,k,trows.indexOf(r))})),{label:'All encounters',num:1,render:r=>cell(r,'total',trows.indexOf(r))}];
-    table(el('modTable'),cols,trows,{empty:'No encounters in this selection.'});
+    // treatments down the side, periods across the top (oldest on the left), total last
+    const per=trows.filter(r=>!r._class).reverse();
+    const lines=[...(mode==='families'?[{name:'All IVs',k:'_iv',_class:'total'}]:[]),...colsK.map(k=>({name:k,k})),{name:'All encounters',k:'total',_class:'total'}];
+    const pcell=(L,pi)=>{ const v=per[pi][L.k]||0; const s=h('span'); s.append(v?fmt.int(v):'–'); const d=pi?v-(per[pi-1][L.k]||0):0; if(d) s.append(h('small',{style:'color:'+(d>0?'var(--ok)':'var(--bad)')+';margin-left:4px',text:(d>0?'+':'−')+Math.abs(d)})); return s; };
+    const cols=[{label:apptKind==='iv'?'IV':'Treatment',render:L=>h('strong',{text:L.name})},...per.map((p,pi)=>({label:p.name,num:1,render:L=>pcell(L,pi)})),{label:'Total',num:1,render:L=>h('strong',{text:fmt.int(T[L.k]||0)})}];
+    table(el('modTable'),cols,per.length?lines:[],{empty:'No encounters in this selection.',all:1});
+    const mw=el('modTable').querySelector('.table-wrap'); if(mw) mw.scrollLeft=mw.scrollWidth;
     el('modToggle').hidden=apptKind!=='all';
     el('modHint').textContent=`${apptKind==='all'?'':KINDS.find(k=>k[0]===apptKind)[1]+' only. '}Claims in eCW by date of service (report 361.05), one per claim, cancelled and no-show left out. This is not a count of appointments: a claim exists only once the visit note is locked, so the latest weeks are incomplete and rise as notes get locked.${modOpenNote()} ${mode==='families'?'Columns group the eCW visit types into modalities; switch to “Every visit type” to see the raw types.':'One column per eCW visit type, as named in eCW.'} Small figures show the change from the previous ${byWeek?'week':'month'}. Follows every filter.`;
   }
@@ -1804,7 +1832,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   const KINDS=[['all','All appointments'],['iv','IV infusions'],['eboo','EBOO'],['newpt','New patient exams'],['office','Follow-ups and office visits'],['dx','Diagnostics and labs'],['proc','Procedures'],['energy','Laser and energetics'],['other','Everything else']];
   const kindOf=t=>{ if(/eboo/i.test(t)) return 'eboo'; if(/cash add on/i.test(t)) return 'other'; const f=modOf(t); if(IV_FAMILIES.includes(f)) return 'iv'; if(/new patient|initial visit/i.test(t)&&!/follow/i.test(t)) return 'newpt';
     if(f==='Office visits') return 'office'; if(f==='Diagnostics & labs') return 'dx'; if(['Trigger Point','Acupuncture','Chiropractic','Pellets','PRP'].includes(f)) return 'proc'; if(['Erchonia Laser','Energetics','Nano Bath'].includes(f)) return 'energy'; return 'other'; };
-  let apptKind='all';
+  let apptKind='all', apptGran='month';
   const ATTENDED=['IV Locked','Check Out','IV Complete','IV in session','Check-In'];
   function apptRows(kind){ const V=D.visits; const mi=Object.fromEntries(V.measures.map((m,i)=>[m,i])); const skip=new Set(['Cancelled','No-Show']);
     const billed={}; cells.forEach(c=>{ if(skip.has(D.dims.vstatus[c[K.vstatus]])||c[M.billed]<=0) return; const t=D.dims.visit[c[K.visit]]; billed[t]=(billed[t]||0)+c[M.claims]; });
@@ -1821,10 +1849,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
         o.att+=n; if(LOCKED.has(st)) o.locked+=n; else o.open+=n; if(c[M.billed]>0) o.claims+=n; else o.wait+=n; });
       const rs=Object.values(g).sort((a,b)=>b.att-a.att); const T={name:'Total',_class:'total'}; ['att','locked','open','claims','wait'].forEach(k=>T[k]=rs.reduce((a,r)=>a+r[k],0));
       const kn=KINDS.find(k=>k[0]===apptKind)[1];
-      tiles(el('kpisAppt'),[{l:'Attended',v:fmt.int(T.att),d:`${kn} · visits in the claim report for this selection`},{l:'Note locked',v:fmt.int(T.locked),d:`${fmt.int(T.open)} attended but not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},{l:'Attended, no charge yet',v:fmt.int(T.wait),d:'visits in the claim report with nothing billed'}]);
+      const noDim=!F.payer.get()&&!F.provider.get()&&!F.visit.get(); const pk=noDim?periodKey():null; const PB=D.patientsBy&&pk?(D.patientsBy[pk]||{}):null; const pOf=r=>PB?(r._class?(PB[apptKind==='all'?'a':'k:'+apptKind]||0):(PB['v:'+D.dims.visit.indexOf(r.name)]||0)):null;
+      tiles(el('kpisAppt'),[...(PB?[{l:'Unique patients',v:fmt.int(pOf(T)),d:`individuals seen · ${fmt.int(T.att)} visits, ${(T.att/Math.max(1,pOf(T))).toFixed(1)} per patient`}]:[]),{l:'Attended',v:fmt.int(T.att),d:`${kn} · visits in the claim report for this selection`},{l:'Note locked',v:fmt.int(T.locked),d:`${fmt.int(T.open)} attended but not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},...(PB&&!T.wait?[]:[{l:'Attended, no charge yet',v:fmt.int(T.wait),d:'visits in the claim report with nothing billed'}])]);
       el('apptHint').textContent=`Filtered view: ${rangeLabel()}${F.payer.get()?' · selected payers':''}${F.provider.get()?' · selected providers':''}${F.visit.get()?' · selected services':''}. Counted from the claims (report 361.05 of ${D.asOf}), which carry the date, payer and provider of each visit. Scheduled, cancelled and missed appointments exist only in the schedule report (13.07), which has no date or payer: to see them, set Period to “All data” and clear the other filters.`;
       const num=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
-      table(el('apptTable'),[{label:'Type of appointment',key:'name'},{label:'Attended',num:1,render:r=>h('strong',{text:fmt.int(r.att)})},{label:'Note locked',...num('locked')},{label:'Attended, not closed',num:1,render:r=>r.open?h('span',{class:'pill warn',text:fmt.int(r.open)}):'–'},{label:'Billed claims',...num('claims')},{label:'Attended, no charge yet',num:1,render:r=>r.wait?h('span',{class:'pill '+(r._class?'warn':r.wait/Math.max(1,r.att)>0.2?'crit':'warn'),text:fmt.int(r.wait)}):'–'}],[...rs,T],{empty:'No visits of this kind in the claim report for this selection.'});
+      table(el('apptTable'),[{label:'Type of appointment',key:'name'},...(PB?[{label:'Unique patients',num:1,render:r=>h('strong',{text:fmt.int(pOf(r))})}]:[]),{label:'Visits attended',num:1,render:r=>h('strong',{text:fmt.int(r.att)})},{label:'Note locked',...num('locked')},{label:'Attended, not closed',num:1,render:r=>r.open?h('span',{class:'pill warn',text:fmt.int(r.open)}):'–'},{label:'Billed claims',...num('claims')},{label:'Attended, no charge yet',num:1,render:r=>r.wait?h('span',{class:'pill '+(r._class?'warn':r.wait/Math.max(1,r.att)>0.2?'crit':'warn'),text:fmt.int(r.wait)}):'–'}],[...rs,T],{empty:'No visits of this kind in the claim report for this selection.'});
       el('apptNote').innerHTML=`<strong>How to read it.</strong> “Attended” is every visit in Check-In, IV in session, IV Complete, IV Locked or Check Out that appears in the claim report for the period, payer, provider and service chosen above. A visit that was attended but has no claim row at all in eCW cannot be counted here; with “All data” and no other filter the table compares against the full schedule instead.`; }
     else if(!V||!V.byTypeStatus){ box.hidden=true; } else { box.hidden=false;
       const rs=apptRows(apptKind); const T={name:'Total',_class:'total'}; ['sched','lost','att','later','locked','open','claims','wait'].forEach(k=>T[k]=rs.reduce((a,r)=>a+r[k],0));
@@ -1832,8 +1861,24 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       tiles(el('kpisAppt'),[{l:'On the schedule',v:fmt.int(T.sched),d:`${kn} · ${fmt.int(T.lost)} cancelled, no-show or rescheduled`},{l:'Attended',v:fmt.int(T.att),d:`${fmt.pct(T.sched?T.att/T.sched:NaN)} of what was scheduled · ${fmt.int(T.open)} not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},{l:'Attended, no claim yet',v:fmt.int(T.wait),d:'still waiting to be billed'}]);
       el('apptHint').textContent=`The eCW schedule (report 13.07 of ${V.asOf}) next to the claims (report 361.05 of ${D.asOf}). All dates: the schedule export carries no appointment date, so these figures cannot follow the Period filter yet. Use “Show” to look at one kind of appointment, for example IV infusions.`;
       const num=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
-      table(el('apptTable'),[{label:'Type of appointment',key:'name'},{label:'On the schedule',...num('sched')},{label:'Cancelled or missed',...num('lost')},{label:'Attended',num:1,render:r=>h('strong',{text:fmt.int(r.att)})},{label:'Note locked',...num('locked')},{label:'Attended, not closed',num:1,render:r=>r.open?h('span',{class:'pill warn',text:fmt.int(r.open)}):'–'},{label:'Billed claims',...num('claims')},{label:'Attended, no claim yet',num:1,render:r=>r.wait?h('span',{class:'pill '+(r._class?'warn':r.wait/Math.max(1,r.att)>0.2?'crit':'warn'),text:fmt.int(r.wait)}):'–'}],[...rs,T],{empty:'No appointments of this kind in the schedule report.'});
-      el('apptNote').innerHTML=`<strong>How to read it.</strong> These are appointments, not patients: one patient can have several. “Attended” is every appointment in Check-In, IV in session, IV Complete, IV Locked or Check Out, plus any whose note is locked while the status still reads Pending or shows a reminder. “Attended, not closed” are attended visits whose note is not locked; eCW creates the claim when the note is locked, so those are the visits waiting to be billed. Cash add-ons, vitals, laser and similar services are not billed to insurance and will always show a gap. The list by patient is in the private worklist, not on this page.`; }
+      const BP=V.byTypePatients||{}, PA=D.patientsBy&&D.patientsBy.all;
+      table(el('apptTable'),[{label:'Type of appointment',key:'name'},{label:'On the schedule',...num('sched')},{label:'Cancelled or missed',...num('lost')},{label:'Unique patients attended',num:1,render:r=>r._class?(PA?h('strong',{text:fmt.int(PA[apptKind==='all'?'a':'k:'+apptKind]||0),title:'Individuals with at least one attended visit of this kind in the claim report'}):'–'):(BP[r.name]?h('strong',{text:fmt.int(BP[r.name][1])}):'–')},{label:'Visits attended',num:1,render:r=>h('strong',{text:fmt.int(r.att)})},{label:'Note locked',...num('locked')},{label:'Attended, not closed',num:1,render:r=>r.open?h('span',{class:'pill warn',text:fmt.int(r.open)}):'–'},{label:'Billed claims',...num('claims')},{label:'Attended, no claim yet',num:1,render:r=>r.wait?h('span',{class:'pill '+(r._class?'warn':r.wait/Math.max(1,r.att)>0.2?'crit':'warn'),text:fmt.int(r.wait)}):'–'}],[...rs,T],{empty:'No appointments of this kind in the schedule report.'});
+      el('apptNote').innerHTML=`<strong>How to read it.</strong> “Unique patients” counts each individual once, however many appointments they had; the other columns count appointments. “Attended” is every appointment in Check-In, IV in session, IV Complete, IV Locked or Check Out, plus any whose note is locked while the status still reads Pending or shows a reminder. “Attended, not closed” are attended visits whose note is not locked; eCW creates the claim when the note is locked, so those are the visits waiting to be billed. Cash add-ons, vitals, laser and similar services are not billed to insurance and will always show a gap. The list by patient is in the private worklist, not on this page.`; }
+    // trend: the same visits period by period (month or week), from the claims
+    { const byWeek=apptGran==='week'; document.querySelectorAll('#apptGran button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===apptGran); b.onclick=()=>{ apptGran=b.dataset.v; render(); }; });
+      const key=byWeek?'week':'month'; const lab=byWeek?fmt.weekLong:fmt.monthLong; const ATT=new Set(ATTENDED), LOCKED=new Set(['IV Locked','Check Out']);
+      const r0=activeRange(); const m0=r0?iso(r0[0]).slice(0,7):'', m1=r0?iso(r0[1]).slice(0,7):'9999';
+      const live=rows.filter(c=>ATT.has(D.dims.vstatus[c[K.vstatus]])&&(byWeek||!r0||(c[K.month]>=m0&&c[K.month]<=m1))&&(apptKind==='all'||kindOf(D.dims.visit[c[K.visit]])===apptKind));
+      const g={}; live.forEach(c=>{ const x=c[K[key]]; const o=g[x]=g[x]||{name:lab(x),x,att:0,locked:0,billed:0,kinds:{}}; const n=c[M.claims]; o.att+=n; if(LOCKED.has(D.dims.vstatus[c[K.vstatus]])) o.locked+=n; if(c[M.billed]>0) o.billed+=n; const kd=kindOf(D.dims.visit[c[K.visit]]); o.kinds[kd]=(o.kinds[kd]||0)+n; });
+      let per=Object.keys(g).sort().map(x=>g[x]); if(byWeek) per=per.slice(-16);
+      const lines=apptKind==='all'?[...KINDS.slice(1).map(([k,nm])=>({name:nm,get:p=>p.kinds[k]||0})).filter(L=>per.some(p=>L.get(p))),{name:'All attended visits',_class:'total',get:p=>p.att}]
+        :[{name:'Attended',_class:'total',get:p=>p.att},{name:'Note locked',get:p=>p.locked},{name:'Note not locked',get:p=>p.att-p.locked},{name:'Billed claims',get:p=>p.billed},{name:'No charge entered',get:p=>p.att-p.billed}];
+      if(D.patientsBy&&!F.payer.get()&&!F.provider.get()&&!F.visit.get()){ const grp=apptKind==='all'?'a':'k:'+apptKind; const tk=periodKey();
+        const whole=x=>{ if(!r0) return true; const a=byWeek?x:x+'-01'; let b; if(byWeek){ const d=new Date(x+'T00:00:00'); d.setDate(d.getDate()+6); b=iso(d); } else { const [yy,mm]=x.split('-').map(Number); b=iso(new Date(yy,mm,0)); } return a>=iso(r0[0])&&b<=iso(r0[1]); };
+        lines.unshift({name:'Unique patients',_class:'total',fmt:(v,p)=>whole(p.x)?(v?fmt.int(v):'–'):h('span',{title:'This '+(byWeek?'week':'month')+' is only partly inside the selected period',text:'n/a'}),get:p=>(D.patientsBy[p.x]||{})[grp]||0,total:()=>tk&&D.patientsBy[tk]?fmt.int(D.patientsBy[tk][grp]||0):'–'}); }
+      el('apptTrendTitle').textContent=`Trend ${byWeek?'week by week':'month by month'}: ${KINDS.find(k=>k[0]===apptKind)[1]}`;
+      el('apptTrendHint').textContent=`Attended visits in the claim report (361.05 of ${D.asOf}) by ${byWeek?'week':'month'} of service${byWeek?', last 16 weeks of the selection':''}. Small figures show the change from the ${byWeek?'week':'month'} before. Follows every filter; use “Show” to look at one kind of appointment. The latest ${byWeek?'weeks':'month'} keep rising as notes are locked.`;
+      pivot(el('apptTrend'),apptKind==='all'?'Kind of appointment':'Measure',per,lines,{delta:1,empty:'No attended visits in this selection.'}); }
     // New patient exams by type of coverage (claims, follows the filters)
     const skip=new Set(['Cancelled','No-Show']); const cls=n=>/^(patient|self-pay)$/i.test(n)?'cash':/medicare|aarp/i.test(n)?'medicare':'ppo';
     const np=rows.filter(c=>kindOf(D.dims.visit[c[K.visit]])==='newpt'&&!skip.has(D.dims.vstatus[c[K.vstatus]]));
@@ -1841,7 +1886,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const nr=Object.keys(bm).sort().reverse().map(m=>({name:fmt.monthLong(m),...bm[m]})); const nt={name:'Total',_class:'total',ppo:0,medicare:0,cash:0}; nr.forEach(r=>{ nt.ppo+=r.ppo; nt.medicare+=r.medicare; nt.cash+=r.cash; });
     el('npHint').textContent=`Completed new patient exams with a claim in eCW, by month of service. Visit types counted: ${[...types].sort().join(', ')||'none in this selection'}. Follows the filters above.`;
     const nc=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
-    table(el('npTable'),[{label:'Month',key:'name'},{label:'Commercial insurance (PPO)',...nc('ppo')},{label:'Medicare',...nc('medicare')},{label:'Cash pay',...nc('cash')},{label:'Total',num:1,render:r=>h('strong',{text:fmt.int(r.ppo+r.medicare+r.cash)})}],nr.length?[...nr,nt]:[],{empty:'No new patient exams in this selection.'});
+    pivot(el('npTable'),'Coverage',nr.slice().reverse(),[{name:'Commercial insurance (PPO)',get:p=>p.ppo},{name:'Medicare',get:p=>p.medicare},{name:'Cash pay',get:p=>p.cash},{name:'Total',_class:'total',get:p=>p.ppo+p.medicare+p.cash}],{empty:'No new patient exams in this selection.',delta:1});
   }
 
   // ---------- Finance: income, money out and net by period ----------
@@ -1946,8 +1991,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const mrows=months.slice().reverse().map(m=>({name:fmt.monthLong(m),o:IQ.byMonthOutcome[m]||{}}));
     if(full&&IQ.byMonthOutcome.unknown) mrows.push({name:IQ.summaryOnly?'Outside these months':'Date to check',o:IQ.byMonthOutcome.unknown,_class:'other'});
     const tot={}; mrows.forEach(r=>O.forEach(k=>{ tot[k]=(tot[k]||0)+(r.o[k]||0); })); mrows.push({name:'Total',o:tot,_class:'total'});
-    table(el('mktMonths'),[{label:'Month received',render:r=>h('strong',{text:r.name})},{label:'Inquiries',num:1,render:r=>fmt.int(sum(r.o))},
-      ...O.map(k=>({label:k,num:1,render:r=>r.o[k]?fmt.int(r.o[k]):'–'})),{label:'Approved %',num:1,render:r=>fmt.pct(sum(r.o)?(r.o['Approved']||0)/sum(r.o):NaN)}],mrows);
+    { const per=mrows.filter(r=>!r._class||r._class==='other').slice(); const dated=per.filter(r=>r._class!=='other').reverse(), und=per.filter(r=>r._class==='other');
+      pivot(el('mktMonths'),'Qualification',[...dated,...und],[{name:'Inquiries',_class:'total',get:p=>sum(p.o)},...O.map(k=>({name:k,get:p=>p.o[k]||0})),{name:'Approved %',get:p=>sum(p.o)?(p.o['Approved']||0)/sum(p.o):NaN,fmt:v=>fmt.pct(v),total:()=>fmt.pct(sum(tot)?(tot['Approved']||0)/sum(tot):NaN)}],{delta:0}); }
     // outcomes
     const maxO=Math.max(1,...O.map(k=>byOutcome[k]||0));
     table(el('mktOutcomes'),[{label:'Qualification',render:r=>h('strong',{text:r.k})},{label:'Inquiries',num:1,render:r=>fmt.int(r.n)},{label:'Share',num:1,render:r=>share(r.n)},{label:'',render:r=>inlineBar(r.n,maxO,r.k==='Approved'?'c':'')}],
@@ -2001,7 +2046,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const skip=new Set(['Cancelled','No-Show']); const idx=JOURNEY.map(([,vt])=>D.dims.visit.indexOf(vt)); const bm={};
     rows.forEach(c=>{ const j=idx.indexOf(c[K.visit]); if(j<0||skip.has(D.dims.vstatus[c[K.vstatus]])) return; const o=bm[c[K.month]]=bm[c[K.month]]||JOURNEY.map(()=>0); o[j]+=c[M.claims]; });
     const mr=Object.keys(bm).sort().reverse().map(m=>({name:fmt.monthLong(m),v:bm[m]})); if(mr.length) mr.push({name:'Total',v:JOURNEY.map((_,j)=>mr.reduce((a,r)=>a+r.v[j],0)),_class:'total'});
-    table(el('journeyMonths'),[{label:'Month',key:'name'},...JOURNEY.map(([step],j)=>({label:step,num:1,render:r=>r.v[j]?fmt.int(r.v[j]):'–'}))],mr,{empty:'No A&P visits in this selection.'});
+    pivot(el('journeyMonths'),'Step',mr.filter(r=>!r._class).reverse(),JOURNEY.map(([step],j)=>({name:step,get:p=>p.v[j]})),{empty:'No A&P visits in this selection.',delta:1});
   }
 
   function ncByService(rows){ const o={}; if(OW){ owRows().forEach(c=>{ if(c[owK.nocharge]){ const k=owName(c,'visit'); o[k]=(o[k]||0)+c[owN]; } }); } else rows.forEach(c=>{ if(c[M.billed]===0){ const k=D.dims.visit[c[K.visit]]; o[k]=(o[k]||0)+c[M.claims]; } }); return o; }

@@ -10,7 +10,7 @@ dropped. The output only contains aggregated sums per
 service month x payer x provider x visit type x claim status x aging bucket.
 Patient counts are kept only as distinct counts at the overall / payer / month level.
 """
-import argparse, collections, datetime, json, sys
+import argparse, collections, datetime, json, re, sys
 import openpyxl
 
 COLS = dict(payer=0, patient=1, visit=2, vstatus=3, service=4, claim=5, status=6,
@@ -117,6 +117,28 @@ def build_aging(path, as_of=None):
     if all(x in H for x in AGING_OVER180):
         out["over180"] = {"buckets": AGING_OVER180, "values": [col_sum(x) for x in AGING_OVER180]}
     return out
+
+
+# The same grouping the page uses (MODALITY and kindOf in index.html), so patients can be counted once per kind of appointment.
+_FAMILY = [("Mito Boost", r"^(mini )?mito"), ("Foundational Flow", r"foundational flow"), ("Vitamin C IV", r"vit c"), ("EBOO", r"eboo"),
+           ("Other IVs", r"essential amino|cellular boost|core restore|chelation|mast cell|detox prime|hydration|iron blend|iv cash add on|migraine|myers|nad"),
+           ("Erchonia Laser", r"erchonia|laser"), ("Trigger Point", r"trigger point"), ("Acupuncture", r"acupuncture"), ("Chiropractic", r"chiro"),
+           ("Pellets", r"pellets"), ("PRP", r"\bprp\b"), ("Nano Bath", r"nano"), ("Energetics", r"scenar|microcurrent|biocharger|lymph|biomod"),
+           ("Diagnostics & labs", r"diagnostic|lab draw|blood draw|mead"),
+           ("Office visits", r"follow ?up|new patient|baseline|telemedicine|transfer of care|level 2|cognitive")]
+
+
+def visit_kind(t):
+    if re.search("eboo", t, re.I): return "eboo"
+    if re.search("cash add on", t, re.I): return "other"
+    f = next((n for n, rx in _FAMILY if re.search(rx, t, re.I)), "Other")
+    if f in ("Mito Boost", "Foundational Flow", "Vitamin C IV", "EBOO", "Other IVs"): return "iv"
+    if re.search("new patient|initial visit", t, re.I) and not re.search("follow", t, re.I): return "newpt"
+    if f == "Office visits": return "office"
+    if f == "Diagnostics & labs": return "dx"
+    if f in ("Trigger Point", "Acupuncture", "Chiropractic", "Pellets", "PRP"): return "proc"
+    if f in ("Erchonia Laser", "Energetics", "Nano Bath"): return "energy"
+    return "other"
 
 
 def build_visits(path, as_of=None):
@@ -315,6 +337,8 @@ def main():
     primary = {id(max(rs, key=lambda x: x[COLS["billed"]] or 0)) for rs in by_claim.values()}
     cells = collections.defaultdict(lambda: [0.0] * 13)
     pts_overall, pts_payer, pts_month, pts_week = set(), collections.defaultdict(set), collections.defaultdict(set), collections.defaultdict(set)
+    pts_by = collections.defaultdict(lambda: collections.defaultdict(set))
+    ATTENDED_STATUS = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
     for r in claims:
         sd = r[COLS["service"]].date()
         month = sd.strftime("%Y-%m")
@@ -360,6 +384,13 @@ def main():
         pts_payer[key[1]].add(pid)
         pts_month[month].add(pid)
         pts_week[week].add(pid)
+        # distinct patients per period (month, quarter, year, week, everything): all claims, and attended visits per
+        # visit type and per kind of appointment. Counts only; no patient is identifiable from them.
+        vl = visit_label(r[COLS["visit"]]); attended = visit_label(r[COLS["vstatus"]]) in ATTENDED_STATUS
+        for per in (month, f"{sd.year}-Q{(sd.month - 1) // 3 + 1}", str(sd.year), week, "all"):
+            g = pts_by[per]; g[""].add(pid)
+            if attended:
+                g["a"].add(pid); g["k:" + visit_kind(vl)].add(pid); g["v:" + str(dims["visit"][vl])].add(pid)
 
     out = {
         "source": title,
@@ -377,6 +408,7 @@ def main():
         "patientsByPayer": {str(k): len(v) for k, v in pts_payer.items()},
         "patientsByMonth": {k: len(v) for k, v in pts_month.items()},
         "patientsByWeek": {k: len(v) for k, v in pts_week.items()},
+        "patientsBy": {per: {k: len(v) for k, v in g.items()} for per, g in sorted(pts_by.items())},
         "keys": ["month", "week", "payer", "provider", "visit", "status", "resource", "aging", "vstatus"],
         "cells": [list(k) + [round(x, 2) for x in v] for k, v in sorted(cells.items())],
     }
