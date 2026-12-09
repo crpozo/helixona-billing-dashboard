@@ -34,6 +34,7 @@ produced the same way. A file is recognised by its columns, not by its name:
 | eCW 361.05 Financial Analysis at Claim Level – Detail | everything by claim: billed, collected, balance, unlocked, unbilled |
 | eCW 31.01 Aging Summary Analysis Report | aging |
 | eCW 13.07 Visit Counts | appointments, locked and unlocked notes, new-patient journey |
+| eCW 13.07 Visit Counts, run for a date range and grouped by Appointment Date, Visit Status, Visit Type, Patient Name | visits attended per day with the note locked or still open, so a week or month shows every attended visit and not only the billed ones |
 | eCW 36.22 Claim Level Denials | denials |
 | Insurance-checks reconciliation (JSON) | checks received and not posted |
 

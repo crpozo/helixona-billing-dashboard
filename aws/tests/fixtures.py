@@ -14,6 +14,25 @@ VSTATUS = ["CHK : Check Out", "IV Locked : IV Locked", "ARR : Check-In", "CANC :
 STATUS = ["INA", "PEN", "PAT", "EPD"]
 
 
+def visits_daily(path, days=10, per_day=6, first=datetime.date(2026, 11, 20)):
+    """The 13.07 run for a date range, grouped by date, status, type and patient: group cells only on the first row of a group."""
+    wb = openpyxl.Workbook(); ws = wb.active
+    last = first + datetime.timedelta(days=days - 1)
+    ws.append(["13.07 - Visit Counts"]); ws.append(["Report was run ", first.strftime("from  %b %-d, %Y"), last.strftime("until  %b %-d, %Y"), "(Custom Date)"])
+    for _ in range(8): ws.append([])
+    ws.append(["Appointment Date", "Visit Status", "Visit Type", "Patient Name", "Visit Count", "% (Visit Count)", "Locked Visits", "% (Locked Visits)", "Unlocked Visits", "% (Unlocked Visits)"])
+    attended = locked = 0
+    for d in range(days):
+        day = datetime.datetime.combine(first + datetime.timedelta(days=d), datetime.time())
+        for i in range(per_day):
+            vs = VSTATUS[i % len(VSTATUS)]; lk = 1 if vs.startswith("IV Locked") else 0
+            ws.append([day if i == 0 else None, vs, VISITS[i % len(VISITS)], patient(i), 1, .1, lk, .1, 1 - lk, .1])
+            if not vs.startswith("CANC"): attended += 1; locked += lk
+    ws.append(["Summary", None, None, None, days * per_day, 1, locked, 1, days * per_day - locked, 1])
+    wb.save(path)
+    return {"attended": attended, "locked": locked, "from": first.isoformat(), "to": last.isoformat()}
+
+
 def _save(path, head, rows):
     wb = openpyxl.Workbook(); ws = wb.active
     ws.append(head)

@@ -687,6 +687,19 @@ class PipelineTests(Base):
         self.assertEqual(D["visits"]["asOf"], json.loads(self.read("status.json"))["sources"]["visits"]["received"][:10])
         self.assertNotIn("private/worklist.xlsx", self.keys("private/"))       # no claim report on file yet, so no worklist
 
+    def test_the_visit_counts_by_appointment_date(self):
+        fixtures.visits(os.path.join(self.files, "v.xlsx")); want = fixtures.visits_daily(os.path.join(self.files, "vd.xlsx"))
+        self.drop(os.path.join(self.files, "v.xlsx"), "13.07.xlsx"); self.drop(os.path.join(self.files, "vd.xlsx"), "13.07 by date.xlsx")
+        out = self.pipe.handler(self.upload_event())["refresh"]
+        self.assertEqual(out["messages"], [])
+        self.assertEqual(set(out["changed"]), {"data", "visits", "visits_daily"})
+        daily = js(self.read("site/data.js"), "window.BILLING_DATA")["visits"]["daily"]
+        self.assertEqual((daily["from"], daily["to"], len(daily["days"])), (want["from"], want["to"], 10))
+        self.assertEqual(sum(v[0] for d in daily["days"].values() for v in d.values()), want["attended"])
+        self.assertEqual(sum(v[1] for d in daily["days"].values() for v in d.values()), want["locked"])
+        self.assertEqual(daily["patients"]["all"]["a"], 5)      # six a day, one of them cancelled
+        self.assertNotIn(b"Sample, Person", self.read("site/data.js"))
+
     def test_a_file_that_is_not_a_report_changes_nothing(self):
         fixtures.not_a_report(os.path.join(self.files, "n.xlsx")); fixtures.broken_claims(os.path.join(self.files, "b.xlsx"))
         with open(os.path.join(self.files, "s.pdf"), "wb") as f: f.write(b"%PDF-1.4 statement")

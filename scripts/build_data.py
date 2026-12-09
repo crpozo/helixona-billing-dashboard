@@ -357,7 +357,8 @@ def main():
             step = visits_range(a.visits_range)      # a dated report replaces what was pieced together for the same days
             log = [x for x in out["visits"].get("log", []) if x["to"] < step["from"] or x["from"] > step["to"]] + [step]
             out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
-        if a.visits_daily and out.get("visits"):
+        if a.visits_daily and not out.get("visits"): raise SystemExit("load the 13.07 visit counts without dates first")
+        if a.visits_daily:
             out["visits"]["daily"] = visits_daily(a.visits_daily)
             out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)

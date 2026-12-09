@@ -75,7 +75,7 @@ th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute
 <script>
 (function(){
   var drop=document.getElementById('drop'), pick=document.getElementById('pick'), list=document.getElementById('list');
-  var KIND=[['claims','eCW 361.05 · claims'],['aging','eCW 31.01 · aging'],['visits','eCW 13.07 · visit counts'],['denials','eCW 36.22 · denials'],['tracker','Admissions tracker · inquiries'],['checks','Insurance checks'],['bank','Bank statements']];
+  var KIND=[['claims','eCW 361.05 · claims'],['aging','eCW 31.01 · aging'],['visits','eCW 13.07 · visit counts'],['visits_daily','eCW 13.07 · visits by appointment date'],['denials','eCW 36.22 · denials'],['tracker','Admissions tracker · inquiries'],['checks','Insurance checks'],['bank','Bank statements']];
   function line(name){ var li=document.createElement('li'), a=document.createElement('span'), b=document.createElement('span'); a.textContent=name; b.textContent='Uploading…'; b.className='wait'; li.append(a,b); list.prepend(li); return b; }
   function send(file){ var st=line(file.name);
     return fetch('/api/upload-url?name='+encodeURIComponent(file.name),{credentials:'same-origin'}).then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||'The upload could not start.'); return j; }); })

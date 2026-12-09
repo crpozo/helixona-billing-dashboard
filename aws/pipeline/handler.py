@@ -31,8 +31,8 @@ TZ_NAME = os.environ.get("TZ_NAME", "America/Los_Angeles")
 S3 = boto3.client("s3", endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None)    # the override is only used by the local demo
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = "locks/pipeline"
-REPORT_KINDS = ("claims", "aging", "visits", "denials")     # the four eCW reports build_data.py understands
-LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "denials": "eCW 36.22 denials",
+REPORT_KINDS = ("claims", "aging", "visits", "visits_daily", "denials")     # the eCW reports build_data.py understands, in the order they are read
+LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "visits_daily": "eCW 13.07 visit counts by appointment date", "denials": "eCW 36.22 denials",
          "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss",
          "tracker": "the admissions tracker", "quickbooks": "QuickBooks"}
 
@@ -130,6 +130,7 @@ def classify(path):
             return "unknown"
         if {"Claim No", "Payer Name", "Billed Charge"} <= seen: return "claims"
         if {"Claim Amount", "Balance"} <= seen: return "aging"
+        if {"Appointment Date", "Visit Count", "Locked Visits"} <= seen: return "visits_daily"
         if {"Visit Count", "Locked Visits"} <= seen: return "visits"
         if "Denial Count" in seen: return "denials"
         if any(v and v[0] in ("Profit and Loss", "Profit & Loss") for v in first[:5]): return "quickbooks_pl"
@@ -199,7 +200,7 @@ def refresh(event):
             if k != "claims" and not have_data:
                 failed.add(k); messages.append(f"{info['file']}: upload the claim report (361.05) first, then this file again."); continue
             script = os.path.join(SCRIPTS, "build_data.py")
-            args = [script, path] if k == "claims" else [script, "--" + k, path, "--reports-as-of", info["received"][:10]]
+            args = [script, path] if k == "claims" else [script, "--" + k.replace("_", "-"), path, "--reports-as-of", info["received"][:10]]
             try:
                 build(data_js, "window.BILLING_DATA", *args)
             except Exception as e:
