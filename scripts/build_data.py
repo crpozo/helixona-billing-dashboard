@@ -200,6 +200,33 @@ def visits_delta(prev_path, new_path, prev_as_of, new_as_of):
     return {"from": prev_as_of, "to": new_as_of, "byType": {k: v for k, v in sorted(d.items())}}
 
 
+def visits_range(path):
+    """A 13.07 report run for a date range and grouped by status, type and patient (group cells are filled only on the
+    first row of each group). Returns {"from", "to", "range": True, "byType": {type: [attended, note locked]}}."""
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    head = " ".join(str(c) for r in rows[:6] for c in r if c is not None)
+    m = re.search(r"from\s+(\w+ \d+, \d{4}).*?until\s+(\w+ \d+, \d{4})", head)
+    if not m: raise SystemExit(f"{path}: no date range in the report heading")
+    d0, d1 = (datetime.datetime.strptime(x, "%b %d, %Y").date().isoformat() for x in m.groups())
+    hi = next(i for i, r in enumerate(rows) if r and r[0] == "Facility" and "Patient Name" in [clean(x) for x in r if x is not None])
+    H = [clean(x) if x is not None else "" for x in rows[hi]]
+    st, vt, pat, n, lk = (H.index(x) for x in ("Visit Status", "Visit Type", "Patient Name", "Visit Count", "Locked Visits"))
+    ATT = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
+    d = collections.defaultdict(lambda: [0, 0]); cs = ct = None
+    for r in rows[hi + 1:]:
+        if r and r[0] == "Summary": break
+        if not r or len(r) <= n: continue
+        if r[st]: cs = r[st]
+        if r[vt]: ct = r[vt]
+        if not (r[pat] and r[n] and cs and ct): continue
+        code = clean(cs).split(" : ")[0]; locked = int(r[lk] or 0)
+        if code.startswith("CANC") or code in ("N/S", "R/S"): continue
+        if status_label(cs) in ATT or locked:
+            v = d[visit_label(ct)]; v[0] += int(r[n]); v[1] += locked
+    return {"from": d0, "to": d1, "range": True, "byType": {k: v for k, v in sorted(d.items())}}
+
+
 def build_denials(path, as_of=None):
     """Aggregate the eCW 36.22 Claim Level Denials (patient x payer x visit status) by payer and by visit status."""
     rows, hi, H = sheet(path)
@@ -272,6 +299,7 @@ def main():
     ap.add_argument("--visits", default=None, help="optional eCW 13.07 Visit Counts export")
     ap.add_argument("--visits-prev", default=None, help="the previous 13.07 export, to record which visits became attended since then")
     ap.add_argument("--visits-prev-as-of", default=None, help="run date (YYYY-MM-DD) of --visits-prev")
+    ap.add_argument("--visits-range", default=None, help="a 13.07 export run for a date range (status x type x patient): dated attended visits, note locked or open")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
     ap.add_argument("--bank", default=None, help="optional bank.json produced by scripts/build_bank.py")
@@ -286,6 +314,10 @@ def main():
                 step = visits_delta(a.visits_prev, a.visits, a.visits_prev_as_of, out["visits"]["asOf"])
                 log = [x for x in log if x["to"] != step["to"]] + [step]
             if log: out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
+        if a.visits_range and out.get("visits"):
+            step = visits_range(a.visits_range)      # a dated report replaces what was pieced together for the same days
+            log = [x for x in out["visits"].get("log", []) if x["to"] < step["from"] or x["from"] > step["to"]] + [step]
+            out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
 
     def write(out):
