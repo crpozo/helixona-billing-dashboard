@@ -34,7 +34,8 @@ PY
 cp "$OUT/data.js" data.js
 if git diff --quiet -- data.js; then echo "No change since the last run."; exit 0; fi
 git add data.js
-git commit -q -m "Data as of $TODAY (nightly eBO refresh)"
+git commit -q -m "Data as of $TODAY (nightly eBO refresh)" -m "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_015KJbG7QL6aNcZHr2bFxA5q"
 git push -q origin HEAD:main
 git push -q origin "HEAD:$(git rev-parse --abbrev-ref HEAD)" || true
 echo "Published data as of $TODAY."
