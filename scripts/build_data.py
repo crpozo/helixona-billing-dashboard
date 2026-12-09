@@ -39,10 +39,34 @@ def status_label(s):
     return f"{lbl} ({code})" if lbl in ("Voice", "SMS") else lbl
 
 
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T[\d:.]+)?$")
+_NUM = re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$")
+_TEXT_COLS = ("Zip", "ZIP", "Phone", "Subscriber", "Acct No")      # digits that are not amounts
+
+
+def first_rows(path):
+    """Rows of a report file. An .xlsx export: the first sheet. A .csv from eBO's report service (tab separated, the same
+    columns as the Excel 'data' export): text turned back into dates and numbers the way the Excel export carries them."""
+    if not str(path).lower().endswith(".csv"):
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        return list(wb.worksheets[0].iter_rows(values_only=True))
+    import csv
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        raw = list(csv.reader(f, delimiter="\t"))
+    if not raw: return []
+    head = raw[0]; keep_text = [any(k in h for k in _TEXT_COLS) for h in head]
+    def cell(v, i):
+        if v == "": return None
+        if i < len(keep_text) and keep_text[i]: return v
+        if _DATE.match(v): return datetime.datetime.fromisoformat(v[:10])
+        if _NUM.match(v): return float(v) if ("." in v or "e" in v.lower()) else int(v)
+        return v
+    return [tuple(head)] + [tuple(cell(v, i) for i, v in enumerate(r)) for r in raw[1:]]
+
+
 def sheet(path):
     """Rows of the first sheet, the index of the header row (first cell 'Facility') and the cleaned header."""
-    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    rows = first_rows(path)
     hi = next(i for i, r in enumerate(rows) if r and r[0] == "Facility")
     return rows, hi, [clean(x) if x is not None else "" for x in rows[hi]]
 
@@ -229,17 +253,17 @@ def visits_range(path):
             "patients": {k: len(v) for k, v in sorted(who.items())}}      # individuals attended: all, per kind, per visit type
 
 
-def visits_daily(path):
+def visits_daily(path, span=None):
     """A 13.07 report run for a date range and grouped by appointment date, status, type and patient (group cells are
     filled only on the first row of each group). Returns {"from", "to", "days": {date: {type: [attended, note locked]}},
     "patients": {period: {group: individuals attended}}} with the same period keys as patientsBy and the groups
     'a' (all), 'k:<kind>' and 't:<visit type>'."""
-    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    rows = first_rows(path)
     head = " ".join(str(c) for r in rows[:6] for c in r if c is not None)
     m = re.search(r"from\s+(\w+ \d+, \d{4}).*?until\s+(\w+ \d+, \d{4})", head)
-    if not m: raise SystemExit(f"{path}: no date range in the report heading")
-    d0, d1 = (datetime.datetime.strptime(x, "%b %d, %Y").date().isoformat() for x in m.groups())
+    if m: d0, d1 = (datetime.datetime.strptime(x, "%b %d, %Y").date().isoformat() for x in m.groups())
+    elif span: d0, d1 = span          # the report service sends no heading: the caller says which days were asked for
+    else: raise SystemExit(f"{path}: no date range in the report heading")
     hi = next(i for i, r in enumerate(rows) if r and r[0] is not None and clean(r[0]) == "Appointment Date")
     H = [clean(x) if x is not None else "" for x in rows[hi]]
     dt, st, vt, pat, n, lk = (H.index(x) for x in ("Appointment Date", "Visit Status", "Visit Type", "Patient Name", "Visit Count", "Locked Visits"))
@@ -339,6 +363,7 @@ def main():
     ap.add_argument("--visits-prev-as-of", default=None, help="run date (YYYY-MM-DD) of --visits-prev")
     ap.add_argument("--visits-range", default=None, help="a 13.07 export run for a date range (status x type x patient): dated attended visits, note locked or open")
     ap.add_argument("--visits-daily", default=None, help="a 13.07 export run for a date range and grouped by appointment date, status, type and patient")
+    ap.add_argument("--visits-daily-span", default=None, help="FROM..TO (YYYY-MM-DD) of --visits-daily when the file has no heading")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
     ap.add_argument("--bank", default=None, help="optional bank.json produced by scripts/build_bank.py")
@@ -359,7 +384,7 @@ def main():
             out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
         if a.visits_daily and not out.get("visits"): raise SystemExit("load the 13.07 visit counts without dates first")
         if a.visits_daily:
-            out["visits"]["daily"] = visits_daily(a.visits_daily)
+            out["visits"]["daily"] = visits_daily(a.visits_daily, a.visits_daily_span.split("..") if a.visits_daily_span else None)
             out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
 
@@ -377,9 +402,7 @@ def main():
         print(f"updated {a.out}: " + ", ".join(k for k in ("aging", "visits", "denials") if getattr(a, k)) + " (claim figures unchanged)")
         return
 
-    wb = openpyxl.load_workbook(a.xlsx, read_only=True, data_only=True)
-    ws = wb.worksheets[0]
-    rows = list(ws.iter_rows(values_only=True))
+    rows = first_rows(a.xlsx)
     header_idx = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r)
     header = list(rows[header_idx])
     title = rows[0][0] if header_idx > 0 and rows[0][0] else "361.05 Financial Analysis at Claim Level"
