@@ -213,7 +213,7 @@ def visits_range(path):
     H = [clean(x) if x is not None else "" for x in rows[hi]]
     st, vt, pat, n, lk = (H.index(x) for x in ("Visit Status", "Visit Type", "Patient Name", "Visit Count", "Locked Visits"))
     ATT = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
-    d = collections.defaultdict(lambda: [0, 0]); cs = ct = None
+    d = collections.defaultdict(lambda: [0, 0]); cs = ct = None; who = collections.defaultdict(set)
     for r in rows[hi + 1:]:
         if r and r[0] == "Summary": break
         if not r or len(r) <= n: continue
@@ -223,8 +223,10 @@ def visits_range(path):
         code = clean(cs).split(" : ")[0]; locked = int(r[lk] or 0)
         if code.startswith("CANC") or code in ("N/S", "R/S"): continue
         if status_label(cs) in ATT or locked:
-            v = d[visit_label(ct)]; v[0] += int(r[n]); v[1] += locked
-    return {"from": d0, "to": d1, "range": True, "byType": {k: v for k, v in sorted(d.items())}}
+            t = visit_label(ct); v = d[t]; v[0] += int(r[n]); v[1] += locked
+            for k in ("a", "k:" + visit_kind(t), "t:" + t): who[k].add(r[pat])
+    return {"from": d0, "to": d1, "range": True, "byType": {k: v for k, v in sorted(d.items())},
+            "patients": {k: len(v) for k, v in sorted(who.items())}}      # individuals attended: all, per kind, per visit type
 
 
 def build_denials(path, as_of=None):
