@@ -4,3 +4,4 @@ bank_detail.json
 build/
 aws/config.env
 __pycache__/
+*.csv
