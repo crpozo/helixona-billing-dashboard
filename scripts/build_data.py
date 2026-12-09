@@ -229,6 +229,42 @@ def visits_range(path):
             "patients": {k: len(v) for k, v in sorted(who.items())}}      # individuals attended: all, per kind, per visit type
 
 
+def visits_daily(path):
+    """A 13.07 report run for a date range and grouped by appointment date, status, type and patient (group cells are
+    filled only on the first row of each group). Returns {"from", "to", "days": {date: {type: [attended, note locked]}},
+    "patients": {period: {group: individuals attended}}} with the same period keys as patientsBy and the groups
+    'a' (all), 'k:<kind>' and 't:<visit type>'."""
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    head = " ".join(str(c) for r in rows[:6] for c in r if c is not None)
+    m = re.search(r"from\s+(\w+ \d+, \d{4}).*?until\s+(\w+ \d+, \d{4})", head)
+    if not m: raise SystemExit(f"{path}: no date range in the report heading")
+    d0, d1 = (datetime.datetime.strptime(x, "%b %d, %Y").date().isoformat() for x in m.groups())
+    hi = next(i for i, r in enumerate(rows) if r and r[0] is not None and clean(r[0]) == "Appointment Date")
+    H = [clean(x) if x is not None else "" for x in rows[hi]]
+    dt, st, vt, pat, n, lk = (H.index(x) for x in ("Appointment Date", "Visit Status", "Visit Type", "Patient Name", "Visit Count", "Locked Visits"))
+    ATT = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
+    days = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0])); who = collections.defaultdict(lambda: collections.defaultdict(set))
+    cd = cs = ct = None
+    for r in rows[hi + 1:]:
+        if not r or len(r) <= n: continue
+        if r[dt] is not None:
+            if not isinstance(r[dt], (datetime.datetime, datetime.date)): break      # the Summary line
+            cd = r[dt].date() if isinstance(r[dt], datetime.datetime) else r[dt]
+        if r[st]: cs = r[st]
+        if r[vt]: ct = r[vt]
+        if not (r[pat] and r[n] and cd and cs and ct): continue
+        code = clean(cs).split(" : ")[0]; locked = int(r[lk] or 0)
+        if code.startswith("CANC") or code in ("N/S", "R/S"): continue
+        if not (status_label(cs) in ATT or locked): continue
+        t = visit_label(ct); v = days[cd.isoformat()][t]; v[0] += int(r[n]); v[1] += locked
+        week = (cd - datetime.timedelta(days=cd.weekday())).isoformat()
+        for per in (cd.isoformat()[:7], f"{cd.year}-Q{(cd.month - 1) // 3 + 1}", str(cd.year), week, "all"):
+            for g in ("a", "k:" + visit_kind(t), "t:" + t): who[per][g].add(r[pat])
+    return {"from": d0, "to": d1, "days": {d: dict(sorted(v.items())) for d, v in sorted(days.items())},
+            "patients": {p: {g: len(x) for g, x in sorted(v.items())} for p, v in sorted(who.items())}}
+
+
 def build_denials(path, as_of=None):
     """Aggregate the eCW 36.22 Claim Level Denials (patient x payer x visit status) by payer and by visit status."""
     rows, hi, H = sheet(path)
@@ -302,6 +338,7 @@ def main():
     ap.add_argument("--visits-prev", default=None, help="the previous 13.07 export, to record which visits became attended since then")
     ap.add_argument("--visits-prev-as-of", default=None, help="run date (YYYY-MM-DD) of --visits-prev")
     ap.add_argument("--visits-range", default=None, help="a 13.07 export run for a date range (status x type x patient): dated attended visits, note locked or open")
+    ap.add_argument("--visits-daily", default=None, help="a 13.07 export run for a date range and grouped by appointment date, status, type and patient")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
     ap.add_argument("--bank", default=None, help="optional bank.json produced by scripts/build_bank.py")
@@ -320,6 +357,9 @@ def main():
             step = visits_range(a.visits_range)      # a dated report replaces what was pieced together for the same days
             log = [x for x in out["visits"].get("log", []) if x["to"] < step["from"] or x["from"] > step["to"]] + [step]
             out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
+        if a.visits_daily and out.get("visits"):
+            out["visits"]["daily"] = visits_daily(a.visits_daily)
+            out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
 
     def write(out):
