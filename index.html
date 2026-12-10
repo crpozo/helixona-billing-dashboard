@@ -992,6 +992,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     'From patient':{what:'Payments received from the patient: copays, coinsurance, self-pay.', ex:''},
     'Of billed':{what:'Payments \u00f7 Billed, before removing the contract discount. Always lower than the collection rate.', ex:''},
     'Unlocked claims':{what:'Claims whose visit note is not locked in eCW (visit status other than IV Locked or Check Out). Cancelled and no-show visits are left out. Each claim is counted once.', ex:'Locking the note is what lets billing finish the claim.'},
+    'Claims':{what:'Number of claims in eCW whose date of service falls in the selected period, with the filters applied. A claim with several lines is counted once.', ex:'A visit that has no claim yet (for example, the note is still open) is not in this number; the Appointments tab shows those.'},
     'Unbilled claims':{what:'Claims under an insurance payer where no line carries a billed charge. Cash-pay patients are not counted.', ex:'A visit that never got a claim in eCW does not appear in the claim report and is not in this figure.'},
     'Not locked':{what:'Visits whose note is not yet locked or checked out, so they cannot be billed yet.', ex:''},
     'No charge yet':{what:'Visits that exist in eCW but have $0 billed in this export: the charge has not been entered, or the report does not carry it.', ex:''},
@@ -1071,7 +1072,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const kp = [
       ...(ow?[{l:'Unlocked claims', v:fmt.int(ow.un), d:`${fmt.usd(ow.unBilled)} already billed · ${fmt.int(ow.unNc)} with no charge`, hero:true, go:()=>openWorkDetail('unlocked')},{l:'Unbilled claims', v:fmt.int(ow.ub), d:`insurance, no charge entered · ${fmt.int(ow.ubLocked)} locked and ready`, hero:true, go:()=>openWorkDetail('unbilled')}]:[]),
       ...(bank?[{l:'Cash received', v:fmt.usd(bank.total), d:(bank.attributed?`Attributed to the selected payers · EFT ${fmt.usdc(bank.ins)} · Scanned checks ${fmt.usdc(bank.chk)}`+(bank.pat?` · Patients ${fmt.usdc(bank.pat)}`:''):`Insurance EFT ${fmt.usdc(bank.ins)} · Checks ${fmt.usdc(bank.chk)} · Patients ${fmt.usdc(bank.pat)}`)+(bank.beyond?` · bank data through ${fmt.week(bank.lastBank)}`:''), hero:true}]:[]),
-      {l:'Billed', v:fmt.usd(T.billed), d:`${fmt.int(T.claims)} claims`, c:S.s1},
+      {l:'Claims', v:fmt.int(T.claims), d:'by date of service, each claim counted once'},
+      {l:'Billed', v:fmt.usd(T.billed), d:T.claims?`${fmt.usd(T.billed/T.claims)} per claim on average`:'no claims in this period', c:S.s1},
       {l:'Collected on these claims', v:fmt.usd(T.payments), d:`Insurance ${fmt.usd(T.payerPayments)} · Patient ${fmt.usd(T.patientPayments)}`, c:S.s2},
       {l:'Collection rate', v:fmt.pct(T.rate), d:'of billed after contractual adj.'},
       {l:'Contractual adjustments', v:fmt.usd(T.contractual), d:`${fmt.pct(T.billed>0?T.contractual/T.billed:NaN)} of billed`, c:S.s3},
