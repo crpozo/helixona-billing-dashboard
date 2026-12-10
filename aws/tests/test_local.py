@@ -804,6 +804,7 @@ class PipelineTests(Base):
         self.assertEqual(set(out["changed"]), {"data", "claims", "visits_daily"})
         D = js(self.read("site/data.js"), "window.BILLING_DATA")
         self.assertEqual(D["claimCount"], want["claims"])
+        self.assertEqual(set(D["patientsByPayer"]), {str(i) for i in range(len(D["dims"]["payer"]))})      # counted per payer, not per week
         self.assertEqual((D["visits"]["daily"]["from"], D["visits"]["daily"]["to"]), ("2026-01-01", "2026-12-09"))      # the period comes from the file's name
         self.assertEqual(sum(v[0] for d in D["visits"]["daily"]["days"].values() for v in d.values()), days["attended"])
         self.assertIn("current/claims.csv", self.keys("current/"))

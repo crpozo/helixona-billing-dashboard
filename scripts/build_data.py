@@ -501,7 +501,7 @@ def main():
                 c[12] += 1 if noresp else 0
         pid = r[COLS["acct"]]
         pts_overall.add(pid)
-        pts_payer[key[1]].add(pid)
+        pts_payer[key[2]].add(pid)          # key: month, week, payer, ...
         pts_month[month].add(pid)
         pts_week[week].add(pid)
         # distinct patients per period (month, quarter, year, week, everything): all claims, and attended visits per
