@@ -507,6 +507,10 @@ Resources:
                   - !Sub
                     - 'arn:${AWS::Partition}:ses:${Region}:${AWS::AccountId}:configuration-set/*'
                     - Region: !If [HasSesRegion, !Ref SesRegion, !Ref 'AWS::Region']
+              - Sid: StartOneDownloadPerReport       # the nightly download from eCW: this function starts itself once per report
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-pipeline'
 
   PipelineFunction:
     Type: AWS::Lambda::Function
@@ -593,6 +597,23 @@ Resources:
         Arn: !GetAtt PipelineFunction.Arn
         RoleArn: !GetAtt SchedulerRole.Arn
         Input: '{"mode": "refresh"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+
+  NightlyEcwDownload:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-nightly-ecw'
+      Description: Every night at 12:00 am California time - download the eCW reports from eBO; the dashboard refreshes as each one arrives
+      ScheduleExpression: cron(0 0 * * ? *)
+      ScheduleExpressionTimezone: America/Los_Angeles
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: ENABLED
+      Target:
+        Arn: !GetAtt PipelineFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"mode": "ecw"}'
         RetryPolicy:
           MaximumRetryAttempts: 2
 

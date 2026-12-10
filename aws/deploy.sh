@@ -8,7 +8,7 @@
 #     cp aws/config.example.env aws/config.env      # once, then fill it in
 #     bash aws/deploy.sh
 #
-# It is safe to run again: it only changes what is different. The eCW figures (data.js, checks.js) are published from
+# It is safe to run again: it only changes what is different. The eCW figures (data.js, unless AWS has newer; checks.js) are published from
 # the repository each time; finance.js and inquiries.js belong to the refresh job in AWS and are never overwritten.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -118,7 +118,7 @@ SUBNETS=${SUBNET_IDS:-}
 say "Packaging the code"
 rm -rf build && mkdir -p build/site build/pipeline/scripts
 cp aws/site/handler.py aws/site/auth.py aws/shared/connections.py build/site/
-cp aws/pipeline/handler.py aws/pipeline/pulls.py aws/shared/connections.py build/pipeline/
+cp aws/pipeline/handler.py aws/pipeline/pulls.py aws/pipeline/ecw.py aws/shared/connections.py build/pipeline/
 cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/build_tracker.py scripts/build_finance.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
 # (--no-warn-conflicts: these packages go into the function's folder, not into this machine's Python)
 python3 -m pip install --quiet --upgrade --no-warn-conflicts --disable-pip-version-check --target build/pipeline -r aws/pipeline/requirements.txt
@@ -183,9 +183,18 @@ VERSION=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 printf '{"commit": "%s", "deployed": "%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   | aws s3 cp --quiet --content-type application/json - "s3://$BUCKET/site/public/version.json"
 echo "   version $VERSION"
-# The eCW figures are built from the reports handed over in the repository's working session and committed there
-# (aggregated, no patient detail), so the repository's copy is the one the dashboard shows.
-for f in data.js checks.js; do
+# The eCW figures are refreshed inside AWS every night (the download from eBO). The repository's copy (totals only, no
+# patient detail) is published only when it is newer than what the bucket has, so a deployment never turns the data back.
+as_of() { python3 -c 'import json, sys; s = open(sys.argv[1], encoding="utf-8").read(); print(json.loads(s[s.index("{"):s.rindex("}") + 1]).get("asOf") or "")' "$1" 2>/dev/null || true; }
+if [ -f data.js ]; then
+  aws s3 cp --quiet "s3://$BUCKET/site/data.js" build/live_data.js 2>/dev/null || rm -f build/live_data.js
+  MINE=$(as_of data.js); LIVE=$(as_of build/live_data.js)
+  if [ ! -f build/live_data.js ] || [ -z "$LIVE" ] || [[ ! "$MINE" < "$LIVE" ]]; then
+    aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store data.js "s3://$BUCKET/site/data.js"; echo "   data.js: published from the repository (as of ${MINE:-unknown})"
+  else echo "   data.js: kept the one already in the bucket (as of $LIVE; the repository has ${MINE:-none})"; fi
+  rm -f build/live_data.js
+fi
+for f in checks.js; do
   [ -f "$f" ] || continue
   aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store "$f" "s3://$BUCKET/site/$f"; echo "   $f: published from the repository"
 done

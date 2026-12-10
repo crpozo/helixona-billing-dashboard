@@ -9,6 +9,7 @@ The output contains patient information: keep it out of the repository and out o
 """
 import argparse, collections, datetime, re, statistics, sys
 import openpyxl
+from build_data import first_rows        # an .xlsx export or the .csv that comes from eBO's report service
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
@@ -18,8 +19,7 @@ lab = lambda s: str(s or "").split(" : ")[-1].strip()
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
     a = ap.parse_args()
-    ws = openpyxl.load_workbook(a.xlsx, read_only=True, data_only=True).worksheets[0]
-    rows = list(ws.iter_rows(values_only=True))
+    rows = first_rows(a.xlsx)
     hi = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r); H = list(rows[hi])
     c = {k: H.index(n) for k, n in dict(payer="Payer Name", patient="Patient Name", visit="Visit Type", vstatus="Visit Status", service="Service Date",
          claim="Claim Date", status="Current Claim Status", provider="Appointment / Servicing Provider", resource="Resource Provider", no="Claim No",
@@ -82,7 +82,7 @@ def main():
         # Services that are support steps, cash-pay or complimentary: no insurance claim is expected for them.
         SUPPORT = re.compile(r"vitals|erchonia|cash add on|complimentary|semaglutide|blood draw|lab draw|prp prep|biocharger|lymph|biomod|scenar|innerflow|financial review|mead|microcurrent|pellet|nano|tirzepatide|b12", re.I)
         norm = lambda x: " ".join(str(x or "").lower().replace(",", " ").split())
-        vrows = list(openpyxl.load_workbook(a.visits, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
+        vrows = first_rows(a.visits)
         vh = next(i for i, r in enumerate(vrows) if "Visit Status" in r and "Visit Count" in r); VH = list(vrows[vh])
         vp, vs_, vt, ve = VH.index("Patient Name"), VH.index("Visit Status"), VH.index("Visit Type"), VH.index("Encounter ID")
         done = collections.defaultdict(list); shown = {}; openv = collections.defaultdict(list)
@@ -121,7 +121,7 @@ def main():
         # Attended but not locked: claims on file are matched to locked visits first, then to the oldest open ones.
         prev = None
         if a.prev_visits:
-            prows = list(openpyxl.load_workbook(a.prev_visits, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
+            prows = first_rows(a.prev_visits)
             ph = next(i for i, r in enumerate(prows) if "Visit Status" in r and "Visit Count" in r); PH = list(prows[ph])
             prev = {r[PH.index("Encounter ID")]: lab(r[PH.index("Visit Status")]) for r in prows[ph + 1:] if r[PH.index("Visit Status")]}
         IVRX = re.compile(r"mito|foundational flow|vit c|eboo|essential amino|cellular boost|core restore|chelation|mast cell|detox prime|hydration|iron blend|migraine|myers|nad", re.I)

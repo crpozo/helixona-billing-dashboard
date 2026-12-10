@@ -4,10 +4,11 @@ What starts it
   a file lands in  s3://<bucket>/inbox/     -> refresh
   every morning (schedule)                  -> refresh                          {"mode": "refresh"}
   Monday morning (schedule)                 -> refresh, then the weekly email   {"mode": "weekly"}
+  every midnight (schedule)                 -> download the eCW reports from eBO {"mode": "ecw"}; each one lands in inbox/
 
 Where things live in the bucket
   inbox/            files just uploaded, waiting to be read
-  current/          the latest accepted file of each kind (claims.xlsx, visits.xlsx, aging.xlsx, denials.xlsx, tracker.xlsx)
+  current/          the latest accepted file of each kind (claims, visits, aging, denials as .xlsx or .csv; tracker.xlsx)
   archive/<kind>/   every file that was accepted, by date
   pending/          files that are recognised but not processed yet (bank statements, QuickBooks)
   rejected/         files that could not be recognised
@@ -113,6 +114,12 @@ def classify(path):
             return "checks" if isinstance(d, dict) and isinstance(d.get("rows"), list) and d["rows"] else "unknown"
         except Exception:
             return "unknown"
+    if low.endswith(".csv"):         # what the nightly download from eBO leaves: tab separated, the column names on the first line
+        try:
+            with open(path, encoding="utf-8-sig") as f: seen = {c.strip() for c in f.readline().split("\t")}
+        except Exception:
+            return "unknown"
+        return _report_kind(seen)
     if low.endswith(".xlsx"):
         try:
             import openpyxl
@@ -128,13 +135,56 @@ def classify(path):
             wb.close()
         except Exception:
             return "unknown"
-        if {"Claim No", "Payer Name", "Billed Charge"} <= seen: return "claims"
-        if {"Claim Amount", "Balance"} <= seen: return "aging"
-        if {"Appointment Date", "Visit Count", "Locked Visits"} <= seen: return "visits_daily"
-        if {"Visit Count", "Locked Visits"} <= seen: return "visits"
-        if "Denial Count" in seen: return "denials"
+        kind = _report_kind(seen)
+        if kind != "unknown": return kind
         if any(v and v[0] in ("Profit and Loss", "Profit & Loss") for v in first[:5]): return "quickbooks_pl"
     return "unknown"
+
+
+def _report_kind(seen):
+    if {"Claim No", "Payer Name", "Billed Charge"} <= seen: return "claims"
+    if {"Claim Amount", "Balance"} <= seen: return "aging"
+    if {"Appointment Date", "Visit Count", "Locked Visits"} <= seen: return "visits_daily"
+    if {"Visit Count", "Locked Visits"} <= seen: return "visits"
+    if "Denial Count" in seen: return "denials"
+    return "unknown"
+
+
+def current(kind, path):
+    """Finds the latest accepted file of a kind (an Excel export, or the text file from the nightly download) and copies it to path + its ending."""
+    found = [o for o in S3.list_objects_v2(Bucket=BUCKET, Prefix=f"current/{kind}.").get("Contents", []) if o["Key"].rsplit(".", 1)[-1] in ("xlsx", "csv")]
+    if not found: return None
+    key = max(found, key=lambda o: o["LastModified"])["Key"]; dest = path + "." + key.rsplit(".", 1)[-1]
+    S3.download_file(BUCKET, key, dest); return dest
+
+
+def ecw_download(event, context=None):
+    """The nightly download from eBO. "ecw" starts one run per report; "ecw-report" fetches one and leaves it in inbox/,
+    where the refresh reads it like a file a person uploaded."""
+    import connections, ecw
+    cfg = connections.load("ecw")
+    if not (cfg.get("url") and cfg.get("user") and cfg.get("password")):
+        print("eCW: no user stored yet (aws/ecw_setup.sh); nothing was downloaded"); return {"mode": event["mode"], "skipped": "eCW is not connected"}
+    today = local_now().date().isoformat(); specs = ecw.reports(today)
+    if event["mode"] == "ecw":
+        names = [n for n in specs if not event.get("only") or n in event["only"]]
+        client = boto3.client("lambda")
+        for n in names:
+            client.invoke(FunctionName=context.invoked_function_arn, InvocationType="Event", Payload=json.dumps({"mode": "ecw-report", "report": n}).encode())
+        return {"mode": "ecw", "started": names}
+    name = event["report"]
+    try:
+        text, info = ecw.download(ecw.Session(cfg["url"], cfg["user"], cfg["password"]), specs[name], name=name)
+        if info["rows"] < int(event.get("minRows", 20)): raise ecw.EcwError(f"the {name} report came back almost empty ({info['rows']} rows)")
+    except Exception as e:
+        safe = str(e) if isinstance(e, ecw.EcwError) else type(e).__name__
+        print("ECW FAILED", name, safe)
+        alert("Helixona dashboard: a report could not be downloaded from eCW", f"The nightly download of the {LABEL.get(name, name)} report did not work at {local_now():%Y-%m-%d %H:%M}: {safe}.\n\n"
+              "The dashboard keeps showing the last good data. The next download is tomorrow night; a report exported by hand can be uploaded meanwhile.")
+        raise
+    key = f"inbox/{local_now():%Y%m%dT%H%M%S}_{ecw.file_name(name, info)}"
+    S3.put_object(Bucket=BUCKET, Key=key, Body=text.encode("utf-8"), ContentType="text/plain; charset=utf-8", ServerSideEncryption="AES256", Metadata={"uploaded-by": "nightly download from eCW"})
+    out = {"mode": "ecw-report", "report": name, **info}; print(json.dumps(out)); return out
 
 
 def checks_feed(messages):
@@ -201,6 +251,8 @@ def refresh(event):
                 failed.add(k); messages.append(f"{info['file']}: upload the claim report (361.05) first, then this file again."); continue
             script = os.path.join(SCRIPTS, "build_data.py")
             args = [script, path] if k == "claims" else [script, "--" + k.replace("_", "-"), path, "--reports-as-of", info["received"][:10]]
+            span = re.search(r"_(\d{4}-\d\d-\d\d\.\.\d{4}-\d\d-\d\d)\.csv$", name) if k == "visits_daily" else None
+            if span: args += ["--visits-daily-span", span.group(1)]      # the nightly download carries its period in the name
             try:
                 build(data_js, "window.BILLING_DATA", *args)
             except Exception as e:
@@ -208,7 +260,7 @@ def refresh(event):
                 failed.add(k); messages.append(f"{info['file']}: recognised as {LABEL[k]} but it could not be read. The dashboard keeps the previous figures. Export the report from eCW again and upload it.")
                 continue
             have_data = True; changed.update(("data", k)); sources[k] = info
-            S3.upload_file(path, BUCKET, f"current/{k}.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
+            S3.upload_file(path, BUCKET, f"current/{k}.{path.rsplit('.', 1)[-1].lower()}", ExtraArgs={"ServerSideEncryption": "AES256"})
         if "checks" in newest:
             path, info = newest["checks"]
             try:
@@ -290,11 +342,13 @@ def refresh(event):
     if "tracker" in changed: S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs=js)       # (again, harmlessly, when it came from SharePoint)
 
     if changed & {"claims", "visits"}:      # the patient-level worklist, for signed-in users only
-        claims = os.path.join(WORK, "claims.xlsx"); visits = os.path.join(WORK, "visits.xlsx")
-        if fetch("current/claims.xlsx", claims):
+        # The visit sheets need one row per visit (Encounter ID): only the Excel export has that, so they follow the last one uploaded.
+        claims = current("claims", os.path.join(WORK, "claims")); visits = os.path.join(WORK, "visits.xlsx")
+        if not fetch("current/visits.xlsx", visits): visits = None
+        if claims:
             try:
                 args = [os.path.join(SCRIPTS, "build_worklist.py"), claims, "--out", os.path.join(WORK, "worklist.xlsx")]
-                if fetch("current/visits.xlsx", visits): args += ["--visits", visits]
+                if visits: args += ["--visits", visits]
                 run(*args)
                 S3.upload_file(os.path.join(WORK, "worklist.xlsx"), BUCKET, "private/worklist.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
             except Exception as e:
@@ -367,6 +421,8 @@ def alert(subject, text):
 def handler(event, context=None):
     event = event or {}
     mode = event.get("mode") or "refresh"
+    if mode in ("ecw", "ecw-report"):       # the download takes minutes and changes nothing by itself: it does not hold the lock
+        return ecw_download(event, context)
     if not acquire_lock(int(os.environ.get("LOCK_WAIT_SECONDS", "540"))):
         if mode == "weekly":        # a skipped refresh is harmless; a skipped Monday e-mail is not, so somebody is told
             alert("Helixona dashboard: the Monday e-mail was not sent", "Another refresh was still running when the Monday e-mail was due, so it was not sent. "

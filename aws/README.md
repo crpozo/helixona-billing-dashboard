@@ -208,6 +208,27 @@ someone presses Connect again. "Disconnect" removes the permission from AWS at o
 Not confirmed against the real services yet: the code follows Intuit's and Microsoft's published sign-in and
 reports interfaces and is tested against stand-ins, but the first real connection is the real test.
 
+## The eCW reports, downloaded every night
+
+Every night at 12:00 am California time the dashboard downloads its five eCW reports by itself from the practice's
+eBO (eCW's report portal): claims (361.05), aging (31.01), denials (36.22) and the visit counts (13.07, all dates and
+by appointment date). Each report is left in the bucket's `inbox/` and read like a file a person uploaded, so the
+Upload page shows when each one arrived. Uploading a report by hand still works.
+
+An administrator stores the eCW user once, in CloudShell (the password is typed there, never in a chat or a file):
+
+    cd ~/helixona-billing-dashboard && git pull && bash aws/ecw_setup.sh
+
+- Use a user created for this, with access to the reports only: every download is recorded in eCW under its name.
+  When its password changes, run the script again. `bash aws/ecw_setup.sh remove` stops the downloads.
+- eBO is asked through its report service with the same answers a person gives on each report's prompt page
+  (`aws/pipeline/ecw.py`). If eCW changes a report's prompts, that report is refused; the alert address gets an
+  e-mail, and the dashboard keeps the last good data.
+- Nothing is published from a report that comes back empty.
+- The worklist's visit sheets need one row per visit (Encounter ID), which only the Excel export of 13.07 carries:
+  they follow the last 13.07 file uploaded by hand. The rest of the worklist follows the nightly claims.
+- A deployment publishes the repository's `data.js` only when it is newer than the one in the bucket.
+
 ### Switching the Monday e-mail over
 
 The Monday schedule is created **switched off**, so that nobody receives the report twice while the old job

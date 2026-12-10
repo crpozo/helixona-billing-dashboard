@@ -770,6 +770,69 @@ class PipelineTests(Base):
         self.assertEqual((again["sent"], again["reason"]), (False, "already sent"))
         self.assertEqual(boto3.client("ses", region_name="us-west-2").get_send_statistics()["SendDataPoints"][0]["DeliveryAttempts"], 2)   # one e-mail, two recipients
 
+    # ---- the nightly download from eBO ----
+    def ecw_connected(self, texts):
+        """Stores an eCW user and puts a pretend eBO in place of the real one: it answers each report once, then with the column names only."""
+        import ecw
+        boto3.client("secretsmanager", region_name="us-west-2").create_secret(Name="helixona-dashboard/connect-ecw", SecretString=json.dumps({"url": "https://ebo.example.com/bi/", "user": "reports", "password": GOOD}))
+        asked = []; ids = {spec["id"]: None for spec in ecw.reports("2026-12-09").values()}
+        class PretendEbo:
+            def __init__(self, url, user, password): assert (user, password) == ("reports", GOOD)
+            def report(self, report_id, params):
+                kind = next(k for k in texts if k in params_kind(report_id, params)); text = texts[kind]
+                asked.append(kind); first = asked.count(kind) == 1
+                return text if first else text.split("\n")[0] + "\n"
+        def params_kind(report_id, params):
+            daily = ("g1", "Appointment Date") in params
+            return [k for k, spec in ecw.reports("2026-12-09").items() if spec["id"] == report_id and (k == "visits_daily") == daily and (k != "visits" or not daily)]
+        real_session, real_reports = ecw.Session, ecw.reports
+        ecw.Session = PretendEbo; ecw.reports = lambda today, start="2026-07-01": real_reports("2026-12-09", start)
+        self.addCleanup(lambda: (setattr(ecw, "Session", real_session), setattr(ecw, "reports", real_reports)))
+        return asked
+
+    def test_the_nightly_download_feeds_the_dashboard(self):
+        want = fixtures.claims(os.path.join(self.files, "c.xlsx")); days = fixtures.visits_daily(os.path.join(self.files, "vd.xlsx"))
+        asked = self.ecw_connected({"claims": fixtures.ebo_text(os.path.join(self.files, "c.xlsx")), "visits_daily": fixtures.ebo_text(os.path.join(self.files, "vd.xlsx"))})
+        out = self.pipe.handler({"mode": "ecw-report", "report": "claims"})
+        self.assertEqual((out["report"], out["rows"]), ("claims", want["rows"]))
+        self.assertGreater(asked.count("claims"), 1)                           # the period was asked for in pieces
+        self.pipe.handler({"mode": "ecw-report", "report": "visits_daily"})
+        names = self.keys("inbox/")
+        self.assertEqual(len(names), 2); self.assertTrue(any(n.endswith("ecw_visits_daily_2026-01-01..2026-12-09.csv") for n in names))
+        out = self.pipe.handler(self.upload_event())["refresh"]
+        self.assertEqual(out["messages"], [])
+        self.assertEqual(set(out["changed"]), {"data", "claims", "visits_daily"})
+        D = js(self.read("site/data.js"), "window.BILLING_DATA")
+        self.assertEqual(D["claimCount"], want["claims"])
+        self.assertEqual((D["visits"]["daily"]["from"], D["visits"]["daily"]["to"]), ("2026-01-01", "2026-12-09"))      # the period comes from the file's name
+        self.assertEqual(sum(v[0] for d in D["visits"]["daily"]["days"].values() for v in d.values()), days["attended"])
+        self.assertIn("current/claims.csv", self.keys("current/"))
+        self.assertIn("private/worklist.xlsx", self.keys("private/"))          # the worklist is rebuilt from the downloaded claims
+        self.assertEqual(json.loads(self.read("status.json"))["sources"]["claims"]["by"], "nightly download from eCW")
+        self.assertNotIn(b"Sample, Person", self.read("site/data.js"))
+
+    def test_the_nightly_download_starts_one_run_per_report(self):
+        self.ecw_connected({})
+        started = []
+        class Lambda:
+            def invoke(self, **kw): started.append((kw["FunctionName"], kw["InvocationType"], json.loads(kw["Payload"])))
+        real = self.pipe.boto3.client
+        self.pipe.boto3.client = lambda name, *a, **k: Lambda() if name == "lambda" else real(name, *a, **k)
+        self.addCleanup(lambda: setattr(self.pipe.boto3, "client", real))
+        class Ctx: invoked_function_arn = "arn:aws:lambda:us-west-2:000000000000:function:helixona-dashboard-pipeline"
+        out = self.pipe.handler({"mode": "ecw"}, Ctx())
+        self.assertEqual(out["started"], ["claims", "aging", "denials", "visits", "visits_daily"])
+        self.assertEqual([p for _, _, p in started], [{"mode": "ecw-report", "report": n} for n in out["started"]])
+        self.assertTrue(all(kind == "Event" for _, kind, _ in started))
+
+    def test_no_download_without_a_stored_user_and_a_failure_is_not_published(self):
+        self.assertEqual(self.pipe.handler({"mode": "ecw"})["skipped"], "eCW is not connected")
+        fixtures.claims(os.path.join(self.files, "c.xlsx"))
+        self.ecw_connected({"claims": fixtures.ebo_text(os.path.join(self.files, "c.xlsx")).split("\n")[0] + "\n"})      # eBO answers with no rows
+        before = self.read("site/data.js")
+        with self.assertRaises(Exception): self.pipe.handler({"mode": "ecw-report", "report": "claims"})
+        self.assertEqual(self.keys("inbox/"), []); self.assertEqual(self.read("site/data.js"), before)
+
 
 if __name__ == "__main__":
     unittest.main()

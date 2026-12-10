@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Nightly refresh: download the five eBO reports, rebuild data.js (totals only) and publish it.
+# Refresh from a working session: download the five eBO reports, rebuild data.js (totals only) and publish it.
+# The dashboard in AWS does this by itself every night (aws/pipeline/ecw.py); this is the same thing by hand.
 # Needs ECW_EBO_URL, ECW_BOT_USER and ECW_BOT_PASSWORD in the environment. The downloaded reports contain
 # patient information: they are written to a temporary folder outside the repository and deleted at the end.
 set -euo pipefail
@@ -8,7 +9,7 @@ OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 TODAY=$(TZ=America/Los_Angeles date +%F); YEAR=${TODAY%%-*}
 export TZ=America/Los_Angeles
 
-node scripts/ebo/fetch.js "$OUT"
+python3 aws/pipeline/ecw.py "$OUT"
 for f in claims aging visits visits_daily denials; do
   [ "$(wc -l < "$OUT/$f.csv")" -gt 50 ] || { echo "The $f report came back empty; nothing was published."; exit 1; }
 done

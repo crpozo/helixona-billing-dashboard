@@ -181,3 +181,17 @@ def quickbooks_reports(months=("2026-09", "2026-10", "2026-11")):
           "Rows": {"Row": [{"ColData": _cd(f"Private Customer {i}", row), "type": "Data"} for i, row in enumerate(owed)] +
                           [{"Summary": {"ColData": _cd("TOTAL", [sum(c) for c in zip(*owed)])}, "type": "Section", "group": "GrandTotal"}]}}
     return {"ProfitAndLoss": pl, "BalanceSheet": bs, "AgedReceivables": ar, "truth": {"months": list(months), "net": net, "income": income, "ar_total": 1250.0, "bank": bank}}
+
+
+def ebo_text(path):
+    """The same report the way eBO's report service returns it to the nightly download: tab separated text, the column names
+    on the first line, dates as 2026-11-20, the group cells repeated on every row and no summary row."""
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True); rows = list(wb.worksheets[0].iter_rows(values_only=True)); wb.close()
+    at = next(i for i, r in enumerate(rows) if "Visit Count" in r or "Claim No" in r)
+    out, first = ["\t".join(str(c) for c in rows[at])], None
+    for r in rows[at + 1:]:
+        if r[0] == "Summary": continue
+        first = r[0] if r[0] is not None else first
+        cells = [first] + list(r[1:])
+        out.append("\t".join("" if c is None else c.date().isoformat() if isinstance(c, datetime.datetime) else str(c) for c in cells))
+    return "\n".join(out) + "\n"
