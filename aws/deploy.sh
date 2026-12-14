@@ -215,6 +215,6 @@ Still to do by hand
     (in the DNS provider: type CNAME, name "${DOMAIN%%.*}", value the address after the arrow)
  2. Give people access:       bash aws/add_user.sh person@helixona.com another@helixona.com
     (they sign in with their Helixona AI Assistant account; this adds them to the group that may open the dashboard)
- 3. Monday e-mail from AWS is "${WEEKLY_EMAIL:-disabled}". Switch the old Monday job off first, then set
+ 3. Weekly e-mail from AWS is "${WEEKLY_EMAIL:-disabled}". Switch the old Monday job off first, then set
     WEEKLY_EMAIL=enabled in $CONFIG and run this script again.
 MSG

@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Helixona company overview. A private dashboard behind sign-in, a job that turns the uploaded
-  eCW reports into the dashboard's figures, and the Monday e-mail. Deployed with aws/deploy.sh.
+  eCW reports into the dashboard's figures, and the weekly e-mail. Deployed with aws/deploy.sh.
 
 # What this creates
 #   - one private bucket that holds everything (uploaded reports, the dashboard files, the weekly e-mails)
@@ -11,7 +11,7 @@ Description: >-
 #   - a small table that holds the open sessions
 # People sign in with the Helixona account they already have for the Helixona AI Assistant: this stack creates no
 # accounts of its own, it only reads that directory (AuthPoolId).
-#   - two schedules in California time: a daily refresh and the Monday e-mail (off until switched on)
+#   - two schedules in California time: a daily refresh and the Sunday evening e-mail (off until switched on)
 # Nothing in the bucket is public. The stack name must be lowercase (it is part of the bucket's name).
 
 Parameters:
@@ -81,7 +81,7 @@ Parameters:
     Type: String
   SesFrom:
     Type: String
-    Description: Verified SES sender for the Monday e-mail, for example reports@helixona.com
+    Description: Verified SES sender for the weekly e-mail, for example reports@helixona.com
   SesRegion:
     Type: String
     Default: ''
@@ -89,7 +89,7 @@ Parameters:
   ReportTo:
     Type: String
     Default: ''
-    Description: Recipients of the Monday e-mail, separated by commas. Empty keeps the list in scripts/weekly_report.py
+    Description: Recipients of the weekly e-mail, separated by commas. Empty keeps the list in scripts/weekly_report.py
   AlertTo:
     Type: String
     Default: ''
@@ -516,7 +516,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-pipeline'
-      Description: Turns the uploaded eCW reports into the dashboard figures and sends the Monday e-mail
+      Description: Turns the uploaded eCW reports into the dashboard figures and sends the weekly e-mail
       Runtime: python3.13
       Handler: handler.handler
       Architectures: [x86_64]
@@ -543,7 +543,7 @@ Resources:
           CONNECT_PREFIX: !Sub '${AWS::StackName}/connect-'
           SITE_URL: !Sub 'https://${DomainName}'
 
-  PipelineNoAutomaticRetry:        # a retry could send the Monday e-mail twice; the daily schedule is the retry
+  PipelineNoAutomaticRetry:        # a retry could send the weekly e-mail twice; the daily schedule is the retry
     Type: AWS::Lambda::EventInvokeConfig
     Properties:
       FunctionName: !Ref PipelineFunction
@@ -617,12 +617,12 @@ Resources:
         RetryPolicy:
           MaximumRetryAttempts: 2
 
-  MondayEmail:
+  WeeklyEmailSchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
-      Name: !Sub '${AWS::StackName}-monday-email'
-      Description: Mondays at 7:40 am California time - refresh, then send the weekly billing report
-      ScheduleExpression: cron(40 7 ? * MON *)
+      Name: !Sub '${AWS::StackName}-weekly-email'
+      Description: Sundays at 6:00 pm California time - refresh, then send the weekly billing report for the week that ends that day
+      ScheduleExpression: cron(0 18 ? * SUN *)
       ScheduleExpressionTimezone: America/Los_Angeles
       FlexibleTimeWindow:
         Mode: 'OFF'

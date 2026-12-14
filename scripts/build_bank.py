@@ -2,12 +2,20 @@
 """Parse F&M Bank business-checking statement PDFs (Helixona operating account) into
 an aggregated bank.json that build_data.py merges into data.js with --bank.
 
-Usage: python3 scripts/build_bank.py <folder with statement PDFs> [--out bank.json] [--detail bank_detail.json]
+Usage: python3 scripts/build_bank.py <folder or files> [--merge data.js] [--out bank.json] [--detail bank_detail.json]
 
-Needs `pdftotext` (poppler). Only aggregated figures (by month / week / source) go to --out;
+Two kinds of file are read:
+  - the monthly statement (PDF): the reference for its month, with the money-out total;
+  - the bank's "Deposit Report" (CSV), sent every week: used only for the days after the last
+    statement, so the dashboard does not wait for the month to close. The next statement replaces them.
+
+--merge starts from the bank figures already in data.js and replaces only the days the new files cover,
+so the older statements do not have to be on hand.
+
+Needs `pdftotext` (poppler) for the PDFs. Only aggregated figures (by day / source) go to --out;
 --detail keeps every deposit line with its description for the private reconciliation workbook.
 """
-import argparse, collections, datetime, glob, json, os, re, subprocess, sys
+import argparse, collections, csv, datetime, glob, json, os, re, subprocess, sys
 
 def classify(desc):
     u = desc.upper()
@@ -37,10 +45,11 @@ def parse(pdf):
     if not m: raise SystemExit(f'no statement dates in {pdf}')
     y0 = int(m.group(3)); y0 += 2000 if y0 < 100 else 0; m0 = int(m.group(1))
     y1 = int(m.group(6)); y1 += 2000 if y1 < 100 else 0
+    start, end = f'{y0}-{m0:02d}-{int(m.group(2)):02d}', f'{y1}-{int(m.group(4)):02d}-{int(m.group(5)):02d}'
     dep = re.search(r'(\d+)\s+Deposits/Credits\s+\$?([\d,]+\.\d{2})', t)
     deb = re.search(r'(\d+)\s+Checks/Debits\s+\$?([\d,]+\.\d{2})', t)
     summary = dict(month=f'{y0}-{m0:02d}', deposits_n=int(dep.group(1)), deposits=float(dep.group(2).replace(',', '')),
-                   debits=float(deb.group(2).replace(',', '')) if deb else 0.0)
+                   debits=float(deb.group(2).replace(',', '')) if deb else 0.0, start=start, end=end)
     rows, section, last = [], None, None
     for line in t.splitlines():
         s = line.rstrip()
@@ -57,31 +66,93 @@ def parse(pdf):
     got = sum(r['amount'] for r in rows)
     if abs(got - summary['deposits']) > 0.01 or len(rows) != summary['deposits_n']:
         print(f'WARNING {os.path.basename(pdf)}: parsed {len(rows)} ${got:,.2f} vs statement {summary["deposits_n"]} ${summary["deposits"]:,.2f}', file=sys.stderr)
-    for r in rows:
-        r['cat'], r['source'] = classify(r['desc'])
-        dt = datetime.date.fromisoformat(r['date']); r['month'] = dt.strftime('%Y-%m'); r['week'] = (dt - datetime.timedelta(days=dt.weekday())).isoformat()
-    return summary, rows
+    return summary, [place(r) for r in rows]
+
+def place(r):
+    r['cat'], r['source'] = classify(r['desc'])
+    dt = datetime.date.fromisoformat(r['date']); r['month'] = dt.strftime('%Y-%m'); r['week'] = (dt - datetime.timedelta(days=dt.weekday())).isoformat()
+    return r
+
+def money(v):
+    v = (v or '').replace('$', '').replace(',', '').strip()
+    return float(v) if v else 0.0
+
+def parse_deposit_report(path):
+    """The bank's Deposit Report: a few heading lines, one line per movement, then REPORT TOTALS. Credits only."""
+    lines = list(csv.reader(open(path, encoding='utf-8-sig', newline='')))
+    at = next((i for i, l in enumerate(lines) if l and l[0].strip() == 'Date' and 'CR Amount' in l), None)
+    if at is None: raise SystemExit(f'{os.path.basename(path)} is not a bank Deposit Report (no "Date ... CR Amount" heading)')
+    head = [h.strip() for h in lines[at]]; rows, total = [], None
+    for l in lines[at + 1:]:
+        if not l: continue
+        rec = dict(zip(head, l))
+        if l[0].strip().upper() == 'REPORT TOTALS': total = money(rec.get('CR Amount')); continue
+        m = re.match(r'^(\d{1,2})/(\d{1,2})/(\d{4})$', l[0].strip())
+        if not m: continue
+        credit = money(rec.get('CR Amount'))
+        if credit <= 0: continue
+        rows.append(place(dict(date=f'{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}', desc=(rec.get('Description') or '').strip(), amount=credit)))
+    got = sum(r['amount'] for r in rows)
+    if total is not None and abs(got - total) > 0.01:
+        print(f'WARNING {os.path.basename(path)}: read ${got:,.2f} in credits vs report total ${total:,.2f}', file=sys.stderr)
+    return rows
+
+def bank_in(data_js):
+    t = open(data_js, encoding='utf-8').read()
+    return json.loads(t[t.index('{'):t.rindex('}') + 1]).get('bank')
+
+def files_in(inputs):
+    out = []
+    for p in inputs:
+        if os.path.isdir(p): out += sorted(f for ext in ('pdf', 'csv') for f in glob.glob(os.path.join(p, '**', '*.' + ext), recursive=True))
+        else: out.append(p)
+    return out
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('folder'); ap.add_argument('--out', default='bank.json'); ap.add_argument('--detail', default=None)
+    ap = argparse.ArgumentParser(); ap.add_argument('inputs', nargs='+', help='statement PDFs, Deposit Report CSVs, or folders that hold them')
+    ap.add_argument('--merge', default=None, help='data.js whose bank figures are kept for the days the new files do not cover')
+    ap.add_argument('--out', default='bank.json'); ap.add_argument('--detail', default=None)
     a = ap.parse_args()
-    summaries, rows = [], []
-    for pdf in sorted(glob.glob(os.path.join(a.folder, '**', '*.pdf'), recursive=True)):
-        s, r = parse(pdf); summaries.append(s); rows.extend(r)
+    summaries, rows, reports = [], [], []
+    for f in files_in(a.inputs):
+        if f.lower().endswith('.pdf'): s, r = parse(f); summaries.append(s); rows.extend(r)
+        elif f.lower().endswith('.csv'): reports.append(parse_deposit_report(f))
+    base = (bank_in(a.merge) if a.merge else None) or dict(months=[], statementTotals={}, cells=[])
     agg = collections.defaultdict(lambda: [0, 0.0])
-    for r in rows:
-        k = (r['month'], r['week'], r['date'], r['cat'], r['source']); agg[k][0] += 1; agg[k][1] += r['amount']
+    def add(month, week, date, cat, source, n, amount):
+        k = (month, week, date, cat, source); agg[k][0] += n; agg[k][1] += amount
+    # what is already loaded stays, except the days a new statement covers
+    covered = lambda d: any(s['start'] <= d <= s['end'] for s in summaries)
+    ends = [s['end'] for s in summaries] + [base.get('statementEnd') or max([c['date'] for c in base['cells'] if c['month'] in base['months']] or [''])]
+    statement_end = max(ends)
+    for c in base['cells']:
+        if not covered(c['date']) and (c['date'] <= statement_end or not reports): add(c['month'], c['week'], c['date'], c['cat'], c['source'], c['n'], c['amount'])
+    for r in rows: add(r['month'], r['week'], r['date'], r['cat'], r['source'], 1, r['amount'])
+    # the weekly report fills the days after the last statement; inside a statement it is only a cross-check
+    seen = {}
+    for rep in reports:
+        for r in rep: seen.setdefault(r['date'], []).append(r)   # a later report replaces the same day of an earlier one
+        for d in {r['date'] for r in rep}: seen[d] = [r for r in rep if r['date'] == d]
+    extra = [r for d, rs in sorted(seen.items()) if d > statement_end for r in rs]
+    for r in extra: add(r['month'], r['week'], r['date'], r['cat'], r['source'], 1, r['amount'])
+    for s in summaries:
+        inside = [r for d, rs in seen.items() if s['start'] <= d <= s['end'] for r in rs]
+        if inside and abs(sum(r['amount'] for r in inside) - s['deposits']) > 0.01:
+            print(f'WARNING {s["month"]}: the deposit report has ${sum(r["amount"] for r in inside):,.2f} in the statement period, the statement ${s["deposits"]:,.2f}; the statement is used', file=sys.stderr)
+    totals = dict(base.get('statementTotals') or {})
+    totals.update({s['month']: dict(deposits=round(s['deposits'], 2), debits=round(s['debits'], 2)) for s in summaries})
     out = dict(
         account='Helixona Inc operating account (F&M Bank)',
-        months=sorted(set(s['month'] for s in summaries)),
-        lastDate=max(r['date'] for r in rows),
-        statementTotals={s['month']: dict(deposits=round(s['deposits'], 2), debits=round(s['debits'], 2)) for s in summaries},
+        months=sorted(set(base.get('months') or []) | set(s['month'] for s in summaries)),   # months with a statement
+        lastDate=max(k[2] for k in agg),
+        statementEnd=statement_end,
+        statementTotals=totals,
         categories=[dict(id=i, label=l) for i, l in CATS],
         cells=[dict(month=k[0], week=k[1], date=k[2], cat=k[3], source=k[4], n=v[0], amount=round(v[1], 2)) for k, v in sorted(agg.items())],
     )
     json.dump(out, open(a.out, 'w'), separators=(',', ':'))
-    if a.detail: json.dump(dict(summaries=summaries, deposits=rows), open(a.detail, 'w'), indent=0)
-    print(f'{len(summaries)} statements, {len(rows)} deposit lines, ${sum(r["amount"] for r in rows):,.2f} -> {a.out}')
+    if a.detail: json.dump(dict(summaries=summaries, deposits=rows + extra), open(a.detail, 'w'), indent=0)
+    print(f'{len(summaries)} statements (${sum(r["amount"] for r in rows):,.2f} in {len(rows)} deposits), {len(extra)} later deposits from the deposit report (${sum(r["amount"] for r in extra):,.2f}); bank data through {out["lastDate"]} -> {a.out}')
 
 if __name__ == '__main__':
     main()

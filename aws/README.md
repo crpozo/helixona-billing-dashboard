@@ -6,7 +6,7 @@ This folder runs the company overview inside Helixona's own AWS account:
   (ai.helixona.com): same e-mail, same password, same authenticator app. The sign-in screen has the Assistant's look.
 - **Private.** Nothing is shown or downloadable without signing in, and only members of the `dashboard` group get in.
 - **Refreshes itself.** Staff drop the eCW exports on an upload page; about two minutes later the figures are current.
-- **Monday e-mail from AWS.** The same weekly report, sent by a schedule in California time.
+- **Weekly e-mail from AWS.** The same weekly report, sent by a schedule every Sunday at 6:00 pm California time, for the week that ends that day.
 
 Status: created in Helixona's account on 2 Dec 2026 at `dashboard.helixona.com`. See
 [What has been tested](#what-has-been-tested) for what is and is not confirmed on the real account.
@@ -20,10 +20,10 @@ Status: created in Helixona's account on 2 Dec 2026 at `dashboard.helixona.com`.
                                                  └─ open sessions (table)          │      │
  upload page ── file goes straight into the bucket's inbox ───────────────────────┘      │ a new file starts
                                                                                           ▼
- schedule: every day 5:00 am, Mondays 7:40 am (California) ────────────▶ "pipeline" function
+ schedule: every day 5:00 am, Sundays 6:00 pm (California) ────────────▶ "pipeline" function
                                                                            runs scripts/build_data.py etc.
                                                                            writes data.js, the worklist,
-                                                                           sends the Monday e-mail (SES)
+                                                                           sends the weekly e-mail (SES)
 ```
 
 The pipeline runs the same scripts in `scripts/` that have been run by hand until now, so the numbers are
@@ -96,7 +96,7 @@ This adds each person to the group. Someone who has no account yet gets one firs
    (AWS Artifact → Agreements). Every service used here is on AWS's HIPAA-eligible list, but that only
    counts once the agreement is in place. This is a decision for Helixona's compliance owner, not a technical step.
 2. **An address**, for example `dashboard.helixona.com`, and someone who can add two DNS records for it.
-3. **The SES sender** already used for the Monday e-mail, in the same account.
+3. **The SES sender** already used for the weekly e-mail, in the same account.
 4. **The Assistant's directory in the same AWS account** (it is: `helixona-prod-users`, us-east-1).
 
 ## Deploying and updating
@@ -229,9 +229,9 @@ An administrator stores the eCW user once, in CloudShell (the password is typed 
   they follow the last 13.07 file uploaded by hand. The rest of the worklist follows the nightly claims.
 - A deployment publishes the repository's `data.js` only when it is newer than the one in the bucket.
 
-### Switching the Monday e-mail over
+### Switching the weekly e-mail over
 
-The Monday schedule is created **switched off**, so that nobody receives the report twice while the old job
+The Sunday evening schedule is created **switched off**, so that nobody receives the report twice while the old job
 still runs. To switch over:
 
 1. Upload the current exports on the upload page and check the dashboard.
@@ -295,7 +295,7 @@ python3 -m unittest discover -s aws/tests -v
 - sessions: inactivity, the limit of a working day, sign-out, and closing when the account is disabled, deleted or
   removed from the group, or when the directory cannot be asked;
 - the pipeline: each of the four reports, a claim counted once even when the export has several rows for it,
-  a broken file next to a good one, an unknown file, one run at a time, the Monday e-mail sent exactly once;
+  a broken file next to a good one, an unknown file, one run at a time, the weekly e-mail sent exactly once;
 - in a real browser (`python3 aws/tests/local_demo.py`): every step of the sign-in screen, the dashboard, upload,
   refresh, worklist download, automatic sign-out after inactivity;
 - the real 29 Nov 2026 exports, run privately through the pipeline, reproduce the published `data.js`

@@ -43,7 +43,7 @@ Push these files to the `main` branch of the Pages repository, then in
 
 `aws/` holds everything needed to run this dashboard inside Helixona's own AWS account: the page behind a sign-in,
 an upload page where staff drop the eCW exports (the figures refresh on their own with the same scripts described
-above), and the Monday e-mail sent by a schedule. It is tested locally and **not deployed yet**. How it works, what
+above), and the weekly e-mail sent by a schedule. It is tested locally and **not deployed yet**. How it works, what
 is needed first and the three commands to deploy it are in [aws/README.md](aws/README.md).
 
 ## Inquiries (admissions tracker)

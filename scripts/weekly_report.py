@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Write the weekly billing report (the Monday email) from data.js and checks.js.
+"""Write the weekly billing report (sent on Sunday evening) from data.js and checks.js.
 
 Usage: python3 scripts/weekly_report.py [--week 2026-10-26] [--out reports/weekly_YYYY-MM-DD.md]
-  --week is the Monday of the week to report; default = the most recent full Mon-Sun week before today.
+  --week is the Monday of the week to report; default = the week that ends today on a Sunday, otherwise the most recent full Mon-Sun week.
 The output starts with To:/Subject: lines so scripts/send_report.py and report_to_html.py can use it.
 Every section says which data it is based on and how fresh it is.
 """
@@ -48,7 +48,7 @@ def main():
     dims = D['dims']; cells = D['cells']
     today = datetime.date.today()
     if a.week: monday = datetime.date.fromisoformat(a.week)
-    else: monday = today - datetime.timedelta(days=today.weekday() + 7)
+    else: monday = today - datetime.timedelta(days=today.weekday() + (0 if today.weekday() == 6 else 7))
     wk = monday.isoformat(); sunday = monday + datetime.timedelta(days=6)
     weeks5 = [(monday - datetime.timedelta(days=7 * i)).isoformat() for i in range(4, -1, -1)]
     as_of = D.get('asOf', '?'); bank = D.get('bank') or {}; bank_last = bank.get('lastDate', '?')

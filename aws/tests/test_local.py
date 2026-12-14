@@ -6,7 +6,7 @@
 The reports used here are made up (aws/tests/fixtures.py), and so are the accounts (aws/tests/fake_directory.py).
 The figures the dashboard starts from are the repository's own data.js and checks.js, which hold totals only.
 """
-import base64, gzip, importlib, importlib.util, json, os, shutil, sys, tempfile, unittest
+import base64, datetime, gzip, importlib, importlib.util, json, os, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__)); AWS_DIR = os.path.dirname(HERE); REPO = os.path.dirname(AWS_DIR)
 TMP = tempfile.mkdtemp(prefix="hx-test-")
@@ -750,13 +750,13 @@ class PipelineTests(Base):
         self.assertIn("skipped", out)
         self.assertIn("locks/pipeline", self.keys("locks/"))                    # someone else's lock is left alone
 
-    def test_a_blocked_monday_email_fails_loudly(self):
+    def test_a_blocked_weekly_email_fails_loudly(self):
         self.s3.put_object(Bucket=BUCKET, Key="locks/pipeline", Body=b"busy")
         with self.assertRaises(RuntimeError):
             self.pipe.handler({"mode": "weekly", "week": "2026-11-23"})
         self.assertEqual(self.keys("reports/"), [])
 
-    def test_monday_email_is_sent_once(self):
+    def test_weekly_email_is_sent_once(self):
         boto3.client("ses", region_name="us-west-2").verify_email_identity(EmailAddress="reports@example.com")
         dry = self.pipe.handler({"mode": "weekly", "week": "2026-11-23", "dryRun": True})["weekly"]
         self.assertEqual(dry["to"], ["one@example.com", "two@example.com"])
@@ -769,6 +769,12 @@ class PipelineTests(Base):
         again = self.pipe.handler({"mode": "weekly", "week": "2026-11-23"})["weekly"]
         self.assertEqual((again["sent"], again["reason"]), (False, "already sent"))
         self.assertEqual(boto3.client("ses", region_name="us-west-2").get_send_statistics()["SendDataPoints"][0]["DeliveryAttempts"], 2)   # one e-mail, two recipients
+
+    def test_the_sunday_evening_email_is_about_the_week_that_ends_that_day(self):
+        day = datetime.date.fromisoformat
+        self.assertEqual(self.pipe.report_week(day("2026-12-13")), day("2026-12-07"))     # Sunday: Monday of the same week
+        self.assertEqual(self.pipe.report_week(day("2026-12-14")), day("2026-12-07"))     # a late run on Monday: still that week
+        self.assertEqual(self.pipe.report_week(day("2026-12-19")), day("2026-12-07"))     # Saturday: the last full week
 
     # ---- the nightly download from eBO ----
     def ecw_connected(self, texts):

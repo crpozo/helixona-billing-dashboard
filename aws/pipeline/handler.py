@@ -1,9 +1,9 @@
-"""Turns the report files staff upload into the dashboard's data, and sends the Monday email.
+"""Turns the report files staff upload into the dashboard's data, and sends the weekly email.
 
 What starts it
   a file lands in  s3://<bucket>/inbox/     -> refresh
   every morning (schedule)                  -> refresh                          {"mode": "refresh"}
-  Monday morning (schedule)                 -> refresh, then the weekly email   {"mode": "weekly"}
+  Sunday 6:00 pm (schedule)                 -> refresh, then the weekly email   {"mode": "weekly"}
   every midnight (schedule)                 -> download the eCW reports from eBO {"mode": "ecw"}; each one lands in inbox/
 
 Where things live in the bucket
@@ -372,10 +372,15 @@ def refresh(event):
     return {"changed": sorted(changed), "messages": messages, "dataThrough": dates, "haveData": have_data}
 
 
+def report_week(today):
+    """Monday of the week the report is about: this week on a Sunday, otherwise the last full week."""
+    return today - datetime.timedelta(days=today.weekday() + (0 if today.weekday() == 6 else 7))
+
+
 def weekly(event):
-    """The Monday email for the last full Monday-to-Sunday week. Sent once per week, even if the schedule fires twice."""
-    today = local_now().date()
-    monday = event.get("week") or (today - datetime.timedelta(days=today.weekday() + 7)).isoformat()
+    """The weekly email, sent on Sunday evening for the Monday-to-Sunday week that ends that day (on any other
+    day: for the last full week). Sent once per week, even if the schedule fires twice."""
+    monday = event.get("week") or report_week(local_now().date()).isoformat()
     marker = f"reports/weekly_{monday}.sent"
     if exists(marker) and not event.get("force"):
         return {"week": monday, "sent": False, "reason": "already sent"}
@@ -424,10 +429,10 @@ def handler(event, context=None):
     if mode in ("ecw", "ecw-report"):       # the download takes minutes and changes nothing by itself: it does not hold the lock
         return ecw_download(event, context)
     if not acquire_lock(int(os.environ.get("LOCK_WAIT_SECONDS", "540"))):
-        if mode == "weekly":        # a skipped refresh is harmless; a skipped Monday e-mail is not, so somebody is told
-            alert("Helixona dashboard: the Monday e-mail was not sent", "Another refresh was still running when the Monday e-mail was due, so it was not sent. "
+        if mode == "weekly":        # a skipped refresh is harmless; a skipped weekly e-mail is not, so somebody is told
+            alert("Helixona dashboard: the weekly e-mail was not sent", "Another refresh was still running when the weekly e-mail was due, so it was not sent. "
                   "Start it by hand from the Lambda console (function ending in -pipeline) with the test event {\"mode\": \"weekly\"}.")
-            raise RuntimeError("The Monday e-mail was not sent: another run held the lock.")
+            raise RuntimeError("The weekly e-mail was not sent: another run held the lock.")
         return {"mode": mode, "skipped": "another run is still working"}
     try:
         out = {"mode": mode, "refresh": refresh(event)}
