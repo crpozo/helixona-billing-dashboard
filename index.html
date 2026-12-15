@@ -506,7 +506,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <div id="mktWho" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
   </section>
   <section class="card section" id="mktFirstSection" data-basis="none" data-tab="marketing">
-    <div class="card-head"><div><h2>First appointments by month</h2><p class="hint">By the date of the first appointment, whenever the inquiry came in. This is the number of new patients admissions actually seated each month.</p></div></div>
+    <div class="card-head"><div><h2>First appointments by month</h2><p class="hint">Two steps, each counted in the month it happened. First the advisor books the person’s appointments (“Scheduling Complete” in the tracker); later the person comes to the first visit. The two columns are different people in different months, so they do not have to match: someone booked in March can have the first visit in June.</p></div></div>
     <div id="mktFirst" style="margin-top:12px"><div class="empty">Waiting for the admissions tracker.</div></div>
   </section>
 
@@ -2204,8 +2204,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {label:'Approved %',num:1,render:r=>fmt.pct(r.n?(r.o['Approved']||0)/r.n:NaN)}],wrows);
     // first appointments by their own date (not limited by the period of the inquiry)
     el('mktFirstSection').hidden=!Object.keys(IQ.firstApptByMonth).length; const fm=Object.keys(IQ.firstApptByMonth).filter(full?()=>true:monthIn(rI)).sort().reverse(); const maxF=Math.max(1,...fm.map(m=>IQ.firstApptByMonth[m]));
-    table(el('mktFirst'),[{label:'Month of the first appointment',render:r=>h('strong',{text:fmt.monthLong(r.m)+(r.m>IQ.asOf.slice(0,7)?' (ahead)':'')})},{label:'First appointments',num:1,render:r=>fmt.int(r.n)},
-      {label:'Scheduling completed that month',num:1,render:r=>fmt.int(IQ.scheduledByMonth[r.m]||0)},{label:'',render:r=>inlineBar(r.n,maxF,'c')}],fm.map(m=>({m,n:IQ.firstApptByMonth[m]})));
+    table(el('mktFirst'),[{label:'Month',render:r=>h('strong',{text:fmt.monthLong(r.m)+(r.m>IQ.asOf.slice(0,7)?' (ahead)':'')})},{label:'First appointments',sub:'people whose first visit is in this month',num:1,render:r=>fmt.int(r.n)},
+      {label:'Appointments booked',sub:'people whose appointments were all booked during this month (the step before the first visit)',num:1,render:r=>fmt.int(IQ.scheduledByMonth[r.m]||0)},{label:'',render:r=>inlineBar(r.n,maxF,'c')}],fm.map(m=>({m,n:IQ.firstApptByMonth[m]})));
     const q=IQ.quality, notes=[];
     if(IQ.notes){ const nb=el('mktNote'); nb.hidden=false; nb.className='note'; nb.innerHTML=''; nb.append(h('strong',{text:'Reading the tracker.'})); const ul=h('ul'); IQ.notes.forEach(([t,d])=>{ const li=h('li'); li.append(h('strong',{text:t+' '}),d); ul.append(li); }); nb.append(ul); }
     if(q.inquiryDateToCheck) notes.push(`${q.inquiryDateToCheck} inquiry has a received date outside the tracker’s period (a typing slip, most likely); it is in the totals and shown as “Date to check”.`);
