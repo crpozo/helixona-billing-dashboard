@@ -919,6 +919,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     provider: multiSelect('fProvider', provOrder, D.dims.provider, 'All providers', 'providers', billedBy('provider')),
     visit: multiSelect('fVisit', visitOrder, D.dims.visit, 'All services', 'services', billedBy('visit'), ()=>({list:KINDS.slice(1), of:i=>kindOf(D.dims.visit[i]), label:i=>KINDS.find(k=>k[0]===kindOf(D.dims.visit[i]))[1]})),
   };
+  // Choosing services also sets "Show" on the Appointments page: left on another kind (IV infusions with only EBOO chosen) the two would exclude each other and every figure would read 0.
+  el('fVisit').addEventListener('change',()=>{ const v=F.visit.get(); if(!v||!v.size) return; const ks=new Set([...v].map(i=>kindOf(D.dims.visit[i]))); if(apptKind!=='all'&&ks.has(apptKind)) return; apptKind=ks.size===1?[...ks][0]:'all'; const sel=el('apptKind'); if(sel.options.length) sel.value=apptKind; });
   ['fPeriod','fPayer','fProvider','fVisit'].forEach(id=>el(id).addEventListener('change',render));
   el('payRows').addEventListener('change',render);
   el('modToggle').onclick=()=>{ modMode=modMode==='families'?'types':'families'; el('modToggle').textContent=modMode==='families'?'Every visit type':'Group by modality'; render(); };
@@ -1917,7 +1919,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       const open=A?A[0]-A[1]:(s['IV Complete']||0)+(s['IV in session']||0)+(s['Check-In']||0); const cl=billed[t]||0;
       return {name:t,sched:b[mi.visits],lost,att,later:Math.max(0,b[mi.visits]-lost-att),locked:A?A[1]:b[mi.locked],open,claims:cl,wait:Math.max(0,att-cl)}; }).sort((a,b)=>b.sched-a.sched); }
   function renderAppointments(rows){
-    const sel=el('apptKind'); if(!sel.options.length){ KINDS.forEach(([k,n])=>sel.append(h('option',{value:k,text:n}))); sel.onchange=()=>{ apptKind=sel.value; render(); }; }
+    const sel=el('apptKind'); if(!sel.options.length){ KINDS.forEach(([k,n])=>sel.append(h('option',{value:k,text:n}))); sel.onchange=()=>{ apptKind=sel.value; render(); }; } sel.value=apptKind;
     const V=D.visits, box=el('apptSection'); const filtered=!!(activeRange()||F.payer.get()||F.provider.get()||F.visit.get());
     if(V&&V.byTypeStatus&&filtered){ box.hidden=false;
       // a period, payer, provider or service is chosen: the schedule report has none of those, so the visits are counted from the claim report, which has all of them
