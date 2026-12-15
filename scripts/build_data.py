@@ -269,6 +269,7 @@ def visits_daily(path, span=None):
     dt, st, vt, pat, n, lk = (H.index(x) for x in ("Appointment Date", "Visit Status", "Visit Type", "Patient Name", "Visit Count", "Locked Visits"))
     ATT = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
     days = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0])); who = collections.defaultdict(lambda: collections.defaultdict(set))
+    seen = collections.defaultdict(set)      # day -> individuals attended, for the "active patients" count
     cd = cs = ct = None
     for r in rows[hi + 1:]:
         if not r or len(r) <= n: continue
@@ -282,10 +283,14 @@ def visits_daily(path, span=None):
         if code.startswith("CANC") or code in ("N/S", "R/S"): continue
         if not (status_label(cs) in ATT or locked): continue
         t = visit_label(ct); v = days[cd.isoformat()][t]; v[0] += int(r[n]); v[1] += locked
+        seen[cd.isoformat()].add(r[pat])
         week = (cd - datetime.timedelta(days=cd.weekday())).isoformat()
         for per in (cd.isoformat()[:7], f"{cd.year}-Q{(cd.month - 1) // 3 + 1}", str(cd.year), week, "all"):
             for g in ("a", "k:" + visit_kind(t), "t:" + t): who[per][g].add(r[pat])
-    return {"from": d0, "to": d1, "days": {d: dict(sorted(v.items())) for d, v in sorted(days.items())},
+    # active = attended at least one appointment in the 90 days up to the last day of the report
+    since = (datetime.date.fromisoformat(d1) - datetime.timedelta(days=89)).isoformat()
+    active = {"days": 90, "from": max(since, d0), "to": d1, "count": len(set().union(*[v for d, v in seen.items() if since <= d <= d1]))}
+    return {"from": d0, "to": d1, "active": active, "days": {d: dict(sorted(v.items())) for d, v in sorted(days.items())},
             "patients": {p: {g: len(x) for g, x in sorted(v.items())} for p, v in sorted(who.items())}}
 
 

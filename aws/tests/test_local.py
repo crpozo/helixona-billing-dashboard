@@ -813,6 +813,13 @@ class PipelineTests(Base):
         self.assertEqual(set(D["patientsByPayer"]), {str(i) for i in range(len(D["dims"]["payer"]))})      # counted per payer, not per week
         self.assertEqual((D["visits"]["daily"]["from"], D["visits"]["daily"]["to"]), ("2026-01-01", "2026-12-09"))      # the period comes from the file's name
         self.assertEqual(sum(v[0] for d in D["visits"]["daily"]["days"].values() for v in d.values()), days["attended"])
+        self.assertGreater(D["visits"]["daily"]["active"]["count"], 0)       # individuals seen in the last 90 days of the report
+        # the reports as received are offered to signed-in users, as files Excel opens (commas, not tabs)
+        raw = {r["kind"]: r["file"] for r in json.loads(self.read("status.json"))["raw"]}
+        self.assertEqual(raw["claims"], "private/raw/eCW_361.05_claims.csv")
+        text = self.read(raw["claims"]).decode("utf-8-sig")
+        self.assertNotIn("\t", text); self.assertEqual(len(text.strip().splitlines()), want["rows"] + 1)
+        self.assertFalse([k for k in self.keys("site/") if "raw" in k])       # never next to the public pages
         self.assertIn("current/claims.csv", self.keys("current/"))
         self.assertIn("private/worklist.xlsx", self.keys("private/"))          # the worklist is rebuilt from the downloaded claims
         self.assertEqual(json.loads(self.read("status.json"))["sources"]["claims"]["by"], "nightly download from eCW")

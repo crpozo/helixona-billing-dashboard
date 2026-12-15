@@ -305,7 +305,7 @@ def route(event):
         return respond(400, "Bad request")
     if rel.startswith(("private/", "reports/")):
         if rel.startswith("private/") and not head: auth.audit("download", email=email, file=rel)
-        return send_object(rel, headers, download_name=os.path.basename(rel) if rel.endswith(".xlsx") else None, head=head)
+        return send_object(rel, headers, download_name=os.path.basename(rel) if rel.endswith((".xlsx", ".csv")) else None, head=head)
     if rel.startswith(("inbox/", "current/", "archive/", "rejected/", "pending/", "locks/", "site/", "public/", "api/", "connect/")) or rel == "status.json":
         return respond(404, "Not found")
     return send_object("site/" + rel, headers, head=head)

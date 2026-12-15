@@ -20,7 +20,7 @@ Where things live in the bucket
 The files in inbox/, current/, archive/ and private/ contain patient information. data.js and checks.js do not:
 the scripts in scripts/ keep only totals.
 """
-import datetime, json, os, re, shutil, subprocess, sys, time, traceback, urllib.error, urllib.request
+import csv, datetime, io, json, os, re, shutil, subprocess, sys, time, traceback, urllib.error, urllib.request
 
 import boto3
 from botocore.exceptions import ClientError
@@ -156,6 +156,37 @@ def current(kind, path):
     if not found: return None
     key = max(found, key=lambda o: o["LastModified"])["Key"]; dest = path + "." + key.rsplit(".", 1)[-1]
     S3.download_file(BUCKET, key, dest); return dest
+
+
+RAW_NAME = {"claims": "eCW_361.05_claims", "aging": "eCW_31.01_aging", "visits": "eCW_13.07_visits", "visits_daily": "eCW_13.07_visits_by_date", "denials": "eCW_36.22_denials"}
+
+
+def publish_raw(changed, messages):
+    """The eCW reports exactly as received, for signed-in users only (private/raw/): a report from the nightly download is
+    rewritten as a comma-separated file that Excel opens directly; an uploaded Excel export is copied as it is.
+    Returns what is available: [{"kind", "label", "file", "received"}]."""
+    have = {o["Key"]: o for o in S3.list_objects_v2(Bucket=BUCKET, Prefix="private/raw/").get("Contents", [])}
+    out = []
+    for kind in REPORT_KINDS:
+        found = [o for o in S3.list_objects_v2(Bucket=BUCKET, Prefix=f"current/{kind}.").get("Contents", []) if o["Key"].rsplit(".", 1)[-1] in ("xlsx", "csv")]
+        if not found: continue
+        src = max(found, key=lambda o: o["LastModified"]); ext = src["Key"].rsplit(".", 1)[-1]; key = f"private/raw/{RAW_NAME[kind]}.{ext}"
+        if key not in have or have[key]["LastModified"] < src["LastModified"] or kind in changed:
+            try:
+                if ext == "csv":
+                    text = S3.get_object(Bucket=BUCKET, Key=src["Key"])["Body"].read().decode("utf-8-sig")
+                    buf = io.StringIO(); w = csv.writer(buf, lineterminator="\r\n")
+                    for line in text.splitlines(): w.writerow(line.split("\t"))
+                    S3.put_object(Bucket=BUCKET, Key=key, Body=("\ufeff" + buf.getvalue()).encode("utf-8"), ContentType="text/csv; charset=utf-8", ServerSideEncryption="AES256")
+                else:
+                    S3.copy_object(Bucket=BUCKET, Key=key, CopySource={"Bucket": BUCKET, "Key": src["Key"]}, ServerSideEncryption="AES256")
+                for old in have:      # the same report in the other format is no longer the current one
+                    if old != key and old.rsplit(".", 1)[0] == key.rsplit(".", 1)[0]: S3.delete_object(Bucket=BUCKET, Key=old)
+            except Exception as e:
+                print("RAW NOT PUBLISHED", kind, e); messages.append(f"The {LABEL[kind]} report could not be offered for download ({str(e)[:120]}). The dashboard figures are not affected.")
+                continue
+        out.append({"kind": kind, "label": LABEL[kind], "file": key, "received": src["LastModified"].astimezone(local_now().tzinfo).strftime("%Y-%m-%d %H:%M")})
+    return out
 
 
 def ecw_download(event, context=None):
@@ -354,6 +385,8 @@ def refresh(event):
             except Exception as e:
                 messages.append(f"The worklist workbook could not be rebuilt ({str(e)[:160]}). The dashboard figures are not affected.")
 
+    raw = publish_raw(changed, messages)
+
     dates = {}
     if have_data:
         D = load_js(data_js, "window.BILLING_DATA")
@@ -366,7 +399,7 @@ def refresh(event):
     if have_checks:
         dates["checks"] = (load_js(checks_js, "window.CHECKS_DATA").get("reconciledAt") or "")[:10]
     status = {"refreshedAt": now.strftime("%Y-%m-%d %H:%M"), "timezone": TZ_NAME, "changed": sorted(changed), "dataThrough": dates,
-              "sources": sources, "messages": messages[-20:], "worklist": exists("private/worklist.xlsx")}
+              "sources": sources, "messages": messages[-20:], "worklist": exists("private/worklist.xlsx"), "raw": raw}
     if changed or messages or not previous:     # a quiet scheduled run leaves the last status as it is
         S3.put_object(Bucket=BUCKET, Key="status.json", Body=json.dumps(status, indent=1).encode(), ContentType="application/json", CacheControl="no-store", ServerSideEncryption="AES256")
     return {"changed": sorted(changed), "messages": messages, "dataThrough": dates, "haveData": have_data}

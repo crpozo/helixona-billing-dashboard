@@ -78,6 +78,9 @@ button.ghost:hover{background:rgba(212,183,122,.12)}
 .ms-list label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14px;color:var(--ink);cursor:pointer;letter-spacing:0;text-transform:none}
 .ms-list label:hover{background:var(--surface-3)}
 .ms-list label.sel{background:var(--surface-3)}
+.ms-list label.grp{font-weight:600;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--gold);border-top:1px solid var(--line);border-radius:0;margin-top:4px;padding-top:12px}
+.ms-list label.grp:first-child{border-top:0;margin-top:0}
+.ms-list label.grp~label:not(.grp){padding-left:26px}
 .ms-list input{accent-color:var(--black);width:16px;height:16px;margin:0;flex:none}
 .ms-list .sub{margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ms-list .none{padding:14px;color:var(--muted);font-size:13px}
@@ -119,6 +122,10 @@ button.ghost:hover{background:rgba(212,183,122,.12)}
 .tile .l{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:6px}
 .tile .v{font-family:"Cormorant Garamond",Georgia,serif;font-size:38px;font-weight:500;line-height:1.1;margin-top:12px;font-variant-numeric:lining-nums}
 .tile .d{font-size:13px;color:var(--ink-2);margin-top:8px}
+.tile .src{font-size:11px;color:var(--muted);margin-top:8px;letter-spacing:.02em}
+.exp-btn{float:right;margin:0 0 6px 10px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:8px;padding:3px 9px;font:inherit;font-size:10px;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+.exp-btn:hover{color:var(--ink);border-color:var(--gold-2)}
+@media print{.exp-btn{display:none}}
 .swatch{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:28px 32px 30px;box-shadow:var(--shadow);min-width:0}
 @media (max-width:700px){.card{padding:20px 18px}}
@@ -880,14 +887,22 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   })();
   const payerOrder = byTotal('payer','billed'), provOrder = byTotal('provider','billed'), visitOrder = byTotal('visit','billed');
   // Searchable multi-select filter. value: Set of indices, or null for "all".
-  function multiSelect(id, order, names, allLabel, noun, sub){
+  function multiSelect(id, order, names, allLabel, noun, sub, groups){
     const root=el(id); root.innerHTML=''; let sel=new Set();
     const btn=h('button',{class:'ms-btn',type:'button','aria-haspopup':'listbox'}); const txt=h('span',{class:'txt',text:allLabel}); const cnt=h('span',{class:'cnt'}); cnt.hidden=true; btn.append(txt,cnt,h('span',{class:'car'}));
     const pop=h('div',{class:'ms-pop'}); const search=h('input',{class:'ms-search',type:'search',placeholder:'Search '+noun+'…'});
     const tools=h('div',{class:'ms-tools'}); const bAll=h('button',{type:'button',text:'Select shown'}); const bNone=h('button',{type:'button',text:'Clear'}); tools.append(bAll,bNone);
     const list=h('div',{class:'ms-list',role:'listbox'}); pop.append(search,tools,list); root.append(btn,pop);
     const label=()=>{ if(!sel.size){ txt.textContent=allLabel; cnt.hidden=true; } else if(sel.size===1){ txt.textContent=names[[...sel][0]]; cnt.hidden=true; } else { txt.textContent=sel.size+' '+noun; cnt.hidden=false; cnt.textContent=sel.size; } };
-    const draw=()=>{ const q=search.value.trim().toLowerCase(); list.innerHTML=''; let n=0; order.forEach(i=>{ if(q && !names[i].toLowerCase().includes(q)) return; n++; const l=h('label',{class:sel.has(i)?'sel':''}); const cb=h('input',{type:'checkbox'}); cb.checked=sel.has(i); cb.onchange=()=>{ if(cb.checked) sel.add(i); else sel.delete(i); l.classList.toggle('sel',cb.checked); label(); root.dispatchEvent(new Event('change')); }; l.append(cb,document.createTextNode(names[i])); if(sub) l.append(h('span',{class:'sub',text:sub(i)})); list.append(l); }); if(!n) list.append(h('div',{class:'none',text:'No match'})); };
+    const fire=()=>{ label(); root.dispatchEvent(new Event('change')); };
+    const draw=()=>{ const q=search.value.trim().toLowerCase(); list.innerHTML=''; let n=0; const G=groups?groups():null;
+      const item=i=>{ n++; const l=h('label',{class:sel.has(i)?'sel':''}); const cb=h('input',{type:'checkbox'}); cb.checked=sel.has(i); cb.onchange=()=>{ if(cb.checked) sel.add(i); else sel.delete(i); if(G) draw(); else l.classList.toggle('sel',cb.checked); fire(); }; l.append(cb,document.createTextNode(names[i])); if(sub) l.append(h('span',{class:'sub',text:sub(i)})); list.append(l); };
+      const shown=order.filter(i=>!q||names[i].toLowerCase().includes(q)||(G&&G.label(i).toLowerCase().includes(q)));
+      if(G){ G.list.forEach(([k,name])=>{ const ids=shown.filter(i=>G.of(i)===k); if(!ids.length) return; const all=order.filter(i=>G.of(i)===k); const on=all.filter(i=>sel.has(i)).length;
+          const l=h('label',{class:'grp'}); const cb=h('input',{type:'checkbox'}); cb.checked=on===all.length; cb.indeterminate=on>0&&on<all.length; cb.onchange=()=>{ all.forEach(i=>cb.checked?sel.add(i):sel.delete(i)); draw(); fire(); };
+          l.append(cb,document.createTextNode(name),h('span',{class:'sub',text:all.length+(all.length===1?' service':' services')})); list.append(l); ids.forEach(item); }); }
+      else shown.forEach(item);
+      if(!n) list.append(h('div',{class:'none',text:'No match'})); };
     const open=()=>{ document.querySelectorAll('.ms.open').forEach(x=>{ if(x!==root) x.classList.remove('open'); }); root.classList.add('open'); draw(); search.focus(); };
     const close=()=>root.classList.remove('open');
     btn.onclick=()=>root.classList.contains('open')?close():open();
@@ -902,7 +917,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   const F = {
     payer: multiSelect('fPayer', payerOrder, D.dims.payer, 'All payers', 'payers', billedBy('payer')),
     provider: multiSelect('fProvider', provOrder, D.dims.provider, 'All providers', 'providers', billedBy('provider')),
-    visit: multiSelect('fVisit', visitOrder, D.dims.visit, 'All services', 'services', billedBy('visit')),
+    visit: multiSelect('fVisit', visitOrder, D.dims.visit, 'All services', 'services', billedBy('visit'), ()=>({list:KINDS.slice(1), of:i=>kindOf(D.dims.visit[i]), label:i=>KINDS.find(k=>k[0]===kindOf(D.dims.visit[i]))[1]})),
   };
   ['fPeriod','fPayer','fProvider','fVisit'].forEach(id=>el(id).addEventListener('change',render));
   el('payRows').addEventListener('change',render);
@@ -992,6 +1007,9 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     'From patient':{what:'Payments received from the patient: copays, coinsurance, self-pay.', ex:''},
     'Of billed':{what:'Payments \u00f7 Billed, before removing the contract discount. Always lower than the collection rate.', ex:''},
     'Unlocked claims':{what:'Claims whose visit note is not locked in eCW (visit status other than IV Locked or Check Out). Cancelled and no-show visits are left out. Each claim is counted once.', ex:'Locking the note is what lets billing finish the claim.'},
+    'Patients seen':{what:'Individuals with at least one attended appointment in the selected period, each counted once, from the eCW schedule (report 13.07). It does not need a claim, so it is up to date for the current week.', ex:''},
+    'Appointments':{what:'Attended appointments in the selected period, by appointment date, from the eCW schedule (report 13.07): Check-In, IV in session, IV Complete, IV Locked and Check Out. Cancelled, no-show and rescheduled are left out.', ex:''},
+    'Active patients':{what:'Individuals with at least one attended appointment in the last 90 days, counted to the last day of the schedule report. It does not change with the period selected.', ex:''},
     'Total claims':{what:'Number of claims in eCW whose date of service falls in the selected period, with the filters applied. A claim with several lines is counted once.', ex:'A visit that has no claim yet (for example, the note is still open) is not in this number; the Appointments tab shows those.'},
     'Unbilled claims':{what:'Claims under an insurance payer where no line carries a billed charge. Cash-pay patients are not counted.', ex:'A visit that never got a claim in eCW does not appear in the claim report and is not in this figure.'},
     'Not locked':{what:'Visits whose note is not yet locked or checked out, so they cannot be billed yet.', ex:''},
@@ -1050,6 +1068,32 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     return null; }
   const patientsIn=(grp)=>{ const PB=D.patientsBy, k=periodKey(); return PB&&k&&PB[k]?(PB[k][grp]||0):(PB&&k?0:null); };
 
+  // People and appointments from the eCW schedule (report 13.07 by appointment date). They do not depend on a claim existing,
+  // so the current week has figures before anything is billed. Individuals can only be counted for a whole week, month, quarter or year.
+  function peopleTiles(filtered){ const V=D.visits&&D.visits.daily; if(!V||!V.patients) return [];
+    const r=activeRange(), k=periodKey(), from=r?iso(r[0]):V.from, to=r?iso(r[1]):V.to; const before=r&&iso(r[0])<V.from;
+    let appts=0; Object.entries(V.days).forEach(([d,types])=>{ if(d>=from&&d<=to) Object.values(types).forEach(v=>appts+=v[0]); });
+    const since=' · schedule loaded since '+fmtD(new Date(V.from+'T00:00:00'));
+    const seen=filtered?null:(k&&k!=='all'?((V.patients[k]||{}).a||0):(!r?(V.patients.all||{}).a:null));
+    const wk=iso(thisMon), lw=iso(addDays(thisMon,-7)); const n=w=>(V.patients[w]||{}).a||0;
+    const out=[{l:'Patients seen', v:seen==null?'—':fmt.int(seen), d:filtered?'not available with a payer, provider or service filter':seen==null?'shown for a whole week, month, quarter or year':'individuals with an attended appointment'+(!r||before?since:''), hero:true, metric:false, src:'eCW report 13.07 (schedule)'},
+      {l:'Appointments', v:filtered?'—':fmt.int(appts), d:filtered?'not available with a payer, provider or service filter':'attended, by appointment date'+(!r||before?since:''), hero:true, metric:false, src:'eCW report 13.07 (schedule)'}];
+    if(V.active) out.push({l:'Active patients', v:fmt.int(V.active.count), d:`seen in the last ${V.active.days} days (to ${fmtD(new Date(V.active.to+'T00:00:00'))}) · ${fmt.int(n(wk))} seen this week · ${fmt.int(n(lw))} last week`, hero:true, metric:false, src:'eCW report 13.07 (schedule)'});
+    return out; }
+
+  // ---------- export: every table on the page can be saved as a spreadsheet file (CSV) ----------
+  function tableCsv(t){ const q=v=>{ v=v.replace(/\s+/g,' ').trim(); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+    const cell=td=>{ const c=td.cloneNode(true); c.querySelectorAll('small,.help,.tip,button').forEach(x=>x.remove()); let v=c.textContent.replace(/\s+/g,' ').trim(); if(/^[–—-]$/.test(v)) return ''; const m=v.match(/^(−|-)?\$?([\d,]+(\.\d+)?)$/); return m?(m[1]?'-':'')+m[2].replace(/,/g,''):v; };
+    return [...t.rows].filter(r=>!r.hidden&&r.style.display!=='none').map(r=>[...r.cells].map(c=>q(cell(c))).join(',')).join('\r\n'); }
+  function exportName(t){ let n=t, title=''; while(n&&n!==document.body&&!title){ let p=n.previousElementSibling; while(p&&!title){ const hd=p.matches&&p.matches('h1,h2,h3,h4')?p:(p.querySelector?p.querySelector('h2,h3,h4'):null); if(hd) title=hd.textContent; p=p.previousElementSibling; } n=n.parentElement; }
+    const panel=t.closest('#detailModal'); if(panel&&!title) title=el('dTitle').textContent;
+    return ((title||'table').replace(/[^A-Za-z0-9]+/g,' ').trim().replace(/ /g,'_').slice(0,60)||'table')+'_'+D.asOf+'.csv'; }
+  function addExports(){ document.querySelectorAll('table').forEach(t=>{ if(t._exp||!t.tBodies.length||!t.tBodies[0].rows.length) return; t._exp=1; const host=t.closest('.table-wrap')||t;
+      const b=h('button',{class:'exp-btn',type:'button',text:'Export',title:'Download this table as a spreadsheet file (CSV), with the filters applied above'});
+      b.onclick=()=>{ const scope=(el('scope')||{}).textContent||''; const blob=new Blob(['\ufeff'+tableCsv(t)+'\r\n'+(scope?'\r\n"'+scope.replace(/"/g,'""')+'"\r\n':'')],{type:'text/csv;charset=utf-8'}); const a=h('a',{href:URL.createObjectURL(blob),download:exportName(t)}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); };
+      host.parentNode.insertBefore(b,host); }); }
+  { let due=0; new MutationObserver(()=>{ if(due) return; due=requestAnimationFrame(()=>{ due=0; addExports(); }); }).observe(document.body,{childList:true,subtree:true}); }
+
   // ---------- render ----------
   function render(){
     const rows = slice(); const T = totals(rows);
@@ -1071,6 +1115,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const ow = renderOpenWork();
     const kp = [
       {l:'Total claims', v:fmt.int(T.claims), d:'by date of service, each claim counted once', hero:true},
+      ...peopleTiles(payerSel||provSel||visitSel),
       ...(ow?[{l:'Unlocked claims', v:fmt.int(ow.un), d:`${fmt.usd(ow.unBilled)} already billed · ${fmt.int(ow.unNc)} with no charge`, hero:true, go:()=>openWorkDetail('unlocked')},{l:'Unbilled claims', v:fmt.int(ow.ub), d:`insurance, no charge entered · ${fmt.int(ow.ubLocked)} locked and ready`, hero:true, go:()=>openWorkDetail('unbilled')}]:[]),
       ...(bank?[{l:'Cash received', v:fmt.usd(bank.total), d:(bank.attributed?`Attributed to the selected payers · EFT ${fmt.usdc(bank.ins)} · Scanned checks ${fmt.usdc(bank.chk)}`+(bank.pat?` · Patients ${fmt.usdc(bank.pat)}`:''):`Insurance EFT ${fmt.usdc(bank.ins)} · Checks ${fmt.usdc(bank.chk)} · Patients ${fmt.usdc(bank.pat)}`)+(bank.beyond?` · bank data through ${fmt.week(bank.lastBank)}`:''), hero:true}]:[]),
       {l:'Billed', v:fmt.usd(T.billed), d:T.claims?`${fmt.usd(T.billed/T.claims)} per claim on average`:'no claims in this period', c:S.s1},
@@ -1081,6 +1126,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {l:'Balance still due', v:fmt.usd(T.balanceDue), d:`Insurance ${fmt.usd(split.ins)} · Patient ${fmt.usd(split.pat)}`},
       {l:'Patients', v:patients==null?'—':fmt.int(patients), d:patients==null?'shown for a whole week, month, quarter or year, without other filters':'distinct patients, each counted once'},
     ];
+    kp.forEach(k=>{ if(!k.src) k.src=k.l==='Cash received'?'F&M Bank statements and deposit report':'eCW report 361.05 (claims)'; });
     LAST={rows,T,bank,split}; const cashTile=kp.find(k=>k.l==='Cash received')||null; kpiTiles(el('kpis'), kp.filter(k=>k!==cashTile));
 
     // Monthly / weekly
@@ -1640,7 +1686,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   renderAging();
 
   // ---------- eCW visit counts 13.07 and claim denials 36.22 (static, whole practice) ----------
-  const tiles=(node,kp)=>{ node.innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); node.append(t); }); };
+  const SRC={claims:'eCW report 361.05 (claims)',sched:'eCW report 13.07 (schedule)'};
+  const tiles=(node,kp)=>{ node.innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); const src=k.src||(/billed|claim|charge/i.test(k.l)?SRC.claims:SRC.sched); t.append(h('div',{class:'src',text:'Source: '+src})); node.append(t); }); };
   function renderVisits(){
     const V=D.visits; if(!V) return;
     el('visitsSection').hidden=false;
@@ -1775,7 +1822,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
 
   function kpiTiles(node, list){ node.innerHTML=''; list.forEach(k=>{ const click=k.go||(k.metric===false?null:()=>openMetric(k.l));
     const t=h('div',{class:'tile'+(click?' clickable':'')+(k.hero?' hero':'')}); if(click){ t.setAttribute('role','button'); t.tabIndex=0; t.title='Click to see how this figure is built'; t.addEventListener('click',click); t.addEventListener('keydown',e=>{ if(e.key==='Enter') click(); }); }
-    const l=h('div',{class:'l'}); if(k.c) l.append(h('i',{class:'swatch',style:'background:'+k.c})); l.append(document.createTextNode(k.l)); helpTip(l,k.l); t.append(l,h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); node.append(t); }); }
+    const l=h('div',{class:'l'}); if(k.c) l.append(h('i',{class:'swatch',style:'background:'+k.c})); l.append(document.createTextNode(k.l)); helpTip(l,k.l); t.append(l,h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); if(k.src) t.append(h('div',{class:'src',text:'Source: '+k.src})); node.append(t); }); }
 
   // ---------- Billing: where the open balance stands ----------
   const FN=[['w0','With the insurer, no response yet · up to 90 days','Normal waiting time. If a claim passes 45 days, confirm the payer has it on file.'],
@@ -1863,13 +1910,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       const SUM=logExact&&noDim&&LOG.length===1;      // a dated schedule report covers the period and nothing else is filtered: one set of figures, everything added up
       if(SUM){ const LP=LOG[0].patients||null; const pS=r=>LP?(r._class?(LP[apptKind==='all'?'a':'k:'+apptKind]||0):(LP['t:'+r.name]||0)):null;
         rs.forEach(r=>{ r.tot=Math.max(r.nw,r.att); r.lk=Math.min(r.tot,Math.max(r.locked,r.nw-r.nwOpen)); r.op=r.tot-r.lk; }); rs.sort((x,y)=>y.tot-x.tot); ['tot','lk','op'].forEach(k=>T[k]=rs.reduce((a,r)=>a+r[k],0));
-        tiles(el('kpisAppt'),[{l:'Attended',v:fmt.int(T.tot),d:`${kn} · ${logSpan}`},...(LP?[{l:'Unique patients',v:fmt.int(pS(T)),d:`individuals seen · ${(T.tot/Math.max(1,pS(T))).toFixed(1)} visits per patient`}]:[]),{l:'Note locked',v:fmt.int(T.lk),d:`${fmt.pct(T.lk/Math.max(1,T.tot))} of the visits attended`},{l:'Note still open',v:fmt.int(T.op),d:'attended, not closed in eCW · cannot be billed yet'},{l:'Billed claims',v:fmt.int(T.claims),d:`claims with a charge in eCW · ${fmt.int(Math.max(0,T.tot-T.claims))} visits not billed yet`}]);
+        tiles(el('kpisAppt'),[{l:'Attended',v:fmt.int(T.tot),d:`${kn} · ${logSpan}`},{l:'Note locked',v:fmt.int(T.lk),d:`${fmt.pct(T.lk/Math.max(1,T.tot))} of the visits attended`},{l:'Note still open',v:fmt.int(T.op),d:'attended, not closed in eCW · cannot be billed yet'},{l:'Billed claims',v:fmt.int(T.claims),d:`claims with a charge in eCW · ${fmt.int(Math.max(0,T.tot-T.claims))} visits not billed yet`},...(LP?[{l:'Unique patients',v:fmt.int(pS(T)),d:`individuals seen · ${(T.tot/Math.max(1,pS(T))).toFixed(1)} visits per patient`}]:[])]);
         el('apptHint').textContent=`${rangeLabel()}. Every visit attended ${logSpan}, from the schedule report (13.07) run for those days: note locked plus note still open add up to the visits attended. Billed claims come from the claim report (361.05 of ${D.asOf}).`;
         const nm=k=>({num:1,render:r=>r[k]?fmt.int(r[k]):'–'});
         table(el('apptTable'),[{label:'Type of appointment',key:'name'},{label:'Visits attended',num:1,render:r=>h('strong',{text:fmt.int(r.tot)})},...(LP?[{label:'Unique patients',...{num:1,render:r=>fmt.int(pS(r))}}]:[]),{label:'Note locked',...nm('lk')},{label:'Note still open',num:1,render:r=>r.op?h('span',{class:'pill crit',text:fmt.int(r.op)}):'–'},{label:'Billed claims',...nm('claims')},{label:'Not billed yet',num:1,render:r=>{ const w=Math.max(0,r.tot-r.claims); return w?h('span',{class:'pill warn',text:fmt.int(w)}):'–'; }}],[...rs,T],{empty:'No visits of this kind on those days.'});
         el('apptNote').innerHTML=`<strong>How to read it.</strong> Visits attended = note locked + note still open. “Attended” is every visit in Check-In, IV in session, IV Complete, IV Locked or Check Out on ${logSpan}. eCW creates the claim only when the note is locked, so a visit with the note still open cannot be billed. These figures come from the schedule report, which has no payer or provider: choosing one of those switches the table to the claim report, where only visits with a locked note appear.`;
       } else {
-        tiles(el('kpisAppt'),[...(PB?[{l:'Unique patients',v:fmt.int(pOf(T)),d:`individuals seen · ${fmt.int(T.att)} visits, ${(T.att/Math.max(1,pOf(T))).toFixed(1)} per patient`}]:[]),{l:'Attended',v:fmt.int(T.att),d:`${kn} · visits in the claim report for this selection`},{l:'Note locked',v:fmt.int(T.locked),d:`${fmt.int(T.open)} attended but not closed in eCW`},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},...(LOG.length?[{l:'Attended, note still open',v:fmt.int(T.nwOpen),d:`of ${fmt.int(T.nw)} visits attended ${logExact?'':'between the schedule reports of '}${logSpan}${logExact?' in the schedule report':''} · not in the claims yet`}]:(PB&&!T.wait?[]:[{l:'Attended, no charge yet',v:fmt.int(T.wait),d:'visits in the claim report with nothing billed'}]))]);
+        tiles(el('kpisAppt'),[{l:'Attended',v:fmt.int(T.att),d:`${kn} · visits in the claim report for this selection`,src:SRC.claims},{l:'Note locked',v:fmt.int(T.locked),d:`${fmt.int(T.open)} attended but not closed in eCW`,src:SRC.claims},{l:'Billed claims',v:fmt.int(T.claims),d:'claims with a charge in eCW'},...(LOG.length?[{l:'Attended, note still open',v:fmt.int(T.nwOpen),d:`of ${fmt.int(T.nw)} visits attended ${logExact?'':'between the schedule reports of '}${logSpan}${logExact?' in the schedule report':''} · not in the claims yet`}]:(PB&&!T.wait?[]:[{l:'Attended, no charge yet',v:fmt.int(T.wait),d:'visits in the claim report with nothing billed'}])),...(PB?[{l:'Unique patients',v:fmt.int(pOf(T)),d:`individuals seen · ${fmt.int(T.att)} visits, ${(T.att/Math.max(1,pOf(T))).toFixed(1)} per patient`,src:SRC.claims}]:[])]);
         el('apptHint').textContent=`Filtered view: ${rangeLabel()}${F.payer.get()?' · selected payers':''}${F.provider.get()?' · selected providers':''}${F.visit.get()?' · selected services':''}. Counted from the claims (report 361.05 of ${D.asOf}), which carry the date, payer and provider of each visit. Scheduled, cancelled and missed appointments exist only in the schedule report (13.07), which has no date or payer: to see them, set Period to “All data” and clear the other filters.`;
         { const part=(V.log||[]).filter(x=>x.range&&rr&&!LOG.includes(x)&&x.from<=iso(rr[1])&&x.to>=iso(rr[0])).map(x=>[x.from,x.to]); if(DY&&rr&&!logExact&&iso(rr[0])<DY.from&&iso(rr[1])>=DY.from) part.push([DY.from,DY.to]);
           if(part.length&&noDim){ const x=part[0]; el('apptHint').prepend(h('strong',{text:`Only visits with the note locked are counted here. The schedule report with dates is loaded for ${sd(x[0])} – ${sd(x[1])}, and this period starts before that, so visits with the note still open are missing below. Choose a period inside those dates. `})); } }
@@ -1892,14 +1939,22 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       const r0=activeRange(); const m0=r0?iso(r0[0]).slice(0,7):'', m1=r0?iso(r0[1]).slice(0,7):'9999';
       const live=rows.filter(c=>ATT.has(D.dims.vstatus[c[K.vstatus]])&&(byWeek||!r0||(c[K.month]>=m0&&c[K.month]<=m1))&&(apptKind==='all'||kindOf(D.dims.visit[c[K.visit]])===apptKind));
       const g={}; live.forEach(c=>{ const x=c[K[key]]; const o=g[x]=g[x]||{name:lab(x),x,att:0,locked:0,billed:0,kinds:{}}; const n=c[M.claims]; o.att+=n; if(LOCKED.has(D.dims.vstatus[c[K.vstatus]])) o.locked+=n; if(c[M.billed]>0) o.billed+=n; const kd=kindOf(D.dims.visit[c[K.visit]]); o.kinds[kd]=(o.kinds[kd]||0)+n; });
+      // Attended and note locked come from the schedule (13.07 by appointment date) wherever it is loaded and no payer, provider or
+      // service is chosen: the claim report only knows the visits whose note is locked, so it would show attended = billed.
+      const DYT=V&&V.daily&&V.daily.days&&!F.payer.get()&&!F.provider.get()&&!F.visit.get()?V.daily:null;
+      if(DYT){ const wt=weekTest(r0); const acc={}; const wkOf=d=>{ const t=new Date(d+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()-((t.getUTCDay()+6)%7)); return t.toISOString().slice(0,10); };
+        Object.entries(DYT.days).forEach(([d,types])=>{ const x=byWeek?wkOf(d):d.slice(0,7); if((byWeek?x:x+'-01')<DYT.from) return; if(byWeek?!wt(x):(r0&&(x<m0||x>m1))) return;
+          Object.entries(types).forEach(([t,v])=>{ const kd=kindOf(t); if(apptKind!=='all'&&kd!==apptKind) return; const o=acc[x]=acc[x]||{att:0,locked:0,kinds:{}}; o.att+=v[0]; o.locked+=v[1]; o.kinds[kd]=(o.kinds[kd]||0)+v[0]; }); });
+        Object.entries(acc).forEach(([x,a])=>{ const o=g[x]=g[x]||{name:lab(x),x,billed:0}; o.att=a.att; o.locked=a.locked; o.kinds=a.kinds; o.sched=true; }); }
       let per=Object.keys(g).sort().map(x=>g[x]); if(byWeek) per=per.slice(-16);
       const lines=apptKind==='all'?[...KINDS.slice(1).map(([k,nm])=>({name:nm,get:p=>p.kinds[k]||0})).filter(L=>per.some(p=>L.get(p))),{name:'All attended visits',_class:'total',get:p=>p.att}]
-        :[{name:'Attended',_class:'total',get:p=>p.att},{name:'Note locked',get:p=>p.locked},{name:'Note not locked',get:p=>p.att-p.locked},{name:'Billed claims',get:p=>p.billed},{name:'No charge entered',get:p=>p.att-p.billed}];
+        :[{name:'Attended',_class:'total',get:p=>p.att},{name:'Note locked',get:p=>p.locked},{name:'Note not locked',get:p=>p.att-p.locked},{name:'Billed claims',get:p=>p.billed},{name:'Attended, not billed yet',get:p=>Math.max(0,p.att-p.billed)}];
       if(D.patientsBy&&!F.payer.get()&&!F.provider.get()&&!F.visit.get()){ const grp=apptKind==='all'?'a':'k:'+apptKind; const tk=periodKey();
         const whole=x=>{ if(!r0) return true; const a=byWeek?x:x+'-01'; let b; if(byWeek){ const d=new Date(x+'T00:00:00'); d.setDate(d.getDate()+6); b=iso(d); } else { const [yy,mm]=x.split('-').map(Number); b=iso(new Date(yy,mm,0)); } return a>=iso(r0[0])&&b<=iso(r0[1]); };
-        lines.unshift({name:'Unique patients',_class:'total',fmt:(v,p)=>whole(p.x)?(v?fmt.int(v):'–'):h('span',{title:'This '+(byWeek?'week':'month')+' is only partly inside the selected period',text:'n/a'}),get:p=>(D.patientsBy[p.x]||{})[grp]||0,total:()=>tk&&D.patientsBy[tk]?fmt.int(D.patientsBy[tk][grp]||0):'–'}); }
+        lines.push({name:'Unique patients',_class:'total',fmt:(v,p)=>whole(p.x)?(v?fmt.int(v):'–'):h('span',{title:'This '+(byWeek?'week':'month')+' is only partly inside the selected period',text:'n/a'}),get:p=>((p.sched&&DYT.patients[p.x]?DYT.patients[p.x]:D.patientsBy[p.x])||{})[grp]||0,total:()=>{ const P=DYT&&tk&&tk!=='all'&&DYT.patients[tk]?DYT.patients:D.patientsBy; return tk&&P[tk]?fmt.int(P[tk][grp]||0):'–'; }}); }
       el('apptTrendTitle').textContent=`Trend ${byWeek?'week by week':'month by month'}: ${KINDS.find(k=>k[0]===apptKind)[1]}`;
-      el('apptTrendHint').textContent=`Attended visits in the claim report (361.05 of ${D.asOf}) by ${byWeek?'week':'month'} of service${byWeek?', last 16 weeks of the selection':''}. Small figures show the change from the ${byWeek?'week':'month'} before. Follows every filter; use “Show” to look at one kind of appointment. The latest ${byWeek?'weeks':'month'} keep rising as notes are locked.`;
+      if(DYT) el('apptTrendHint').textContent=`Attended and note locked come from the eCW schedule (report 13.07, by appointment date, loaded since ${sd(DYT.from)}); billed claims come from the claim report (361.05 of ${D.asOf}). By ${byWeek?'week':'month'}${byWeek?', last 16 weeks of the selection':''}. Small figures show the change from the ${byWeek?'week':'month'} before. Choosing a payer, provider or service switches the table to the claim report, which only knows visits with the note locked.`;
+      else el('apptTrendHint').textContent=`Attended visits in the claim report (361.05 of ${D.asOf}) by ${byWeek?'week':'month'} of service${byWeek?', last 16 weeks of the selection':''}. Small figures show the change from the ${byWeek?'week':'month'} before. Follows every filter; use “Show” to look at one kind of appointment. The latest ${byWeek?'weeks':'month'} keep rising as notes are locked.`;
       pivot(el('apptTrend'),apptKind==='all'?'Kind of appointment':'Measure',per,lines,{delta:1,empty:'No attended visits in this selection.'}); }
     // New patient exams by type of coverage (claims, follows the filters)
     const skip=new Set(['Cancelled','No-Show']); const cls=n=>/^(patient|self-pay)$/i.test(n)?'cash':/medicare|aarp/i.test(n)?'medicare':'ppo';
@@ -2096,7 +2151,14 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   fetch('api/auth/session',opts).then(json).then(function(me){
     var box=document.querySelector('.hdr-right'), before=document.getElementById('themeBtn');
     var add=function(text,href,title){ if(!box) return; var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
-    fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); } }).catch(function(){});
+    fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); }
+      rawReports(s.raw||[]); }).catch(function(){});
+    // the eCW reports as they were received: patient-level files, offered only here, behind sign-in
+    var rawReports=function(list){ if(!list.length) return; var wraps=document.querySelectorAll('.wrap'); var card=document.createElement('div'); card.className='card'; card.style.marginTop='24px';
+      var hd=document.createElement('h2'); hd.textContent='Raw data: the eCW reports'; var p=document.createElement('p'); p.className='hint'; p.textContent='The reports exactly as they came out of eCW, one row per line, before anything is added up. They contain patient names: signed-in users only, and every download is recorded.';
+      var t=document.createElement('table'); t.innerHTML='<thead><tr><th>Report</th><th>Received</th><th></th></tr></thead>'; var tb=document.createElement('tbody');
+      list.forEach(function(r){ var tr=document.createElement('tr'); var a=document.createElement('a'); a.href=r.file; a.textContent='Download'; a.className='ghost'; [r.label,r.received].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.append(td); }); var td=document.createElement('td'); td.className='n'; td.append(a); tr.append(td); tb.append(tr); });
+      t._exp=1; t.append(tb); card.append(hd,p,t); wraps[wraps.length-1].append(card); };
     add('Sign out','logout','Signed in as '+(me.email||''));
     document.querySelectorAll('.private-only').forEach(function(a){ a.hidden=false; });
     // the header stays short: the pages for whoever feeds the dashboard are a quiet line at the bottom
