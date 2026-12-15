@@ -1076,8 +1076,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const since=' · schedule loaded since '+fmtD(new Date(V.from+'T00:00:00'));
     const seen=filtered?null:(k&&k!=='all'?((V.patients[k]||{}).a||0):(!r?(V.patients.all||{}).a:null));
     const wk=iso(thisMon), lw=iso(addDays(thisMon,-7)); const n=w=>(V.patients[w]||{}).a||0;
-    const out=[{l:'Patients seen', v:seen==null?'—':fmt.int(seen), d:filtered?'not available with a payer, provider or service filter':seen==null?'shown for a whole week, month, quarter or year':'individuals with an attended appointment'+(!r||before?since:''), hero:true, metric:false, src:'eCW report 13.07 (schedule)'},
-      {l:'Appointments', v:filtered?'—':fmt.int(appts), d:filtered?'not available with a payer, provider or service filter':'attended, by appointment date'+(!r||before?since:''), hero:true, metric:false, src:'eCW report 13.07 (schedule)'}];
+    const out=[{l:'Patients seen', v:seen==null?'—':fmt.int(seen), d:filtered?'not available with a payer, provider or service filter':seen==null?'shown for a whole week, month, quarter or year':'individuals with an attended appointment'+(!r||before?since:''), hero:true, src:'eCW report 13.07 (schedule)'},
+      {l:'Appointments', v:filtered?'—':fmt.int(appts), d:filtered?'not available with a payer, provider or service filter':'attended, by appointment date'+(!r||before?since:''), hero:true, src:'eCW report 13.07 (schedule)'}];
     if(V.active) out.push({l:'Active patients', v:fmt.int(V.active.count), d:`seen in the last ${V.active.days} days (to ${fmtD(new Date(V.active.to+'T00:00:00'))}) · ${fmt.int(n(wk))} seen this week · ${fmt.int(n(lw))} last week`, hero:true, metric:false, src:'eCW report 13.07 (schedule)'});
     return out; }
 
@@ -1552,11 +1552,35 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       payerTable('balanceDue','By payer','Who owes it.');
       const sg=group(rows,'status'); const sr=[...sg.entries()].map(([i,rs])=>({name:D.dims.status[i],v:sum(rs,'balanceDue'),t:totals(rs)})).filter(r=>r.v>0.5).sort((a,b)=>b.v-a.v).slice(0,10);
       table(section(body,'By eCW claim status','Top ten status codes by open balance, as exported. Their meaning is to be confirmed with billing.'),[{label:'Status',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Balance due',num:1,render:r=>fmt.usd(r.v)}],sr);
-    } else if(label==='Patients'){
-      const all=(!F.payer.get()&&!F.provider.get()&&!F.visit.get()&&periodState.id==='all');
-      bigValue(body,all?fmt.int(D.patientCount):'—',def);
-      if(all){ const pr=Object.entries(D.patientsByPayer).filter(([,v])=>v!=null).map(([i,v])=>({name:D.dims.payer[+i],v})).sort((a,b)=>b.v-a.v); table(section(body,'By payer','A patient with claims under two insurers is counted under each, so the column adds to more than the total.'),[{label:'Payer',key:'name'},{label:'Patients',num:1,render:r=>fmt.int(r.v)}],pr); }
-      else noteBox(body,'The export is aggregated to protect patient identity, so distinct patients can only be counted for the whole practice or for one payer over all dates. Reset the filters to see the count.');
+    } else if(label==='Patients'||label==='Patients seen'||label==='Appointments'){
+      const filt=!!(F.payer.get()||F.provider.get()||F.visit.get()); const key=periodKey(); const r=activeRange();
+      const num=k=>({label:k==='v'?'Patients':k,num:1,render:x=>fmt.int(x.v)}); const kinds=KINDS.slice(1);
+      const both='A patient who came for two kinds of service is counted under each, so the column adds to more than the total.';
+      const weekly=P=>Object.keys(P).filter(k=>/^\d{4}-\d\d-\d\d$/.test(k)).sort().slice(-12).reverse().map(k=>({name:'Week of '+fmt.week(k),v:(P[k].a!=null?P[k].a:P[k][''])||0}));
+      const monthly=P=>Object.keys(P).filter(k=>/^\d{4}-\d\d$/.test(k)).sort().slice(-12).reverse().map(k=>({name:fmt.monthLong(k),v:(P[k].a!=null?P[k].a:P[k][''])||0}));
+      if(label==='Patients'){ const PB=D.patientsBy||{}; const P=!filt&&key?PB[key]:null; const all=!filt&&periodState.id==='all';
+        bigValue(body,all?fmt.int(D.patientCount):P?fmt.int(P['']||0):'—',def);
+        noteBox(body,'<strong>Source: eCW report 361.05 (claims).</strong> A patient is counted here only once a claim exists, which happens when the note of the visit is locked. For everyone who came in, whether billed or not, see “Patients seen”, which comes from the schedule.');
+        if(P){ table(section(body,'By kind of service',both),[{label:'Kind of service',key:'name'},num('v')],kinds.map(([k,n])=>({name:n,v:P['k:'+k]||0})).filter(x=>x.v));
+          table(section(body,'By service','Patients with at least one claim for each service in the period.'),[{label:'Service',key:'name'},num('v')],Object.entries(P).filter(([k])=>k.startsWith('v:')).map(([k,v])=>({name:D.dims.visit[+k.slice(2)],v})).sort((a,b)=>b.v-a.v)); }
+        if(all){ const pr=Object.entries(D.patientsByPayer).filter(([,v])=>v!=null).map(([i,v])=>({name:D.dims.payer[+i],v})).sort((a,b)=>b.v-a.v); table(section(body,'By payer','A patient with claims under two insurers is counted under each, so the column adds to more than the total.'),[{label:'Payer',key:'name'},num('v')],pr); }
+        if(!filt){ table(section(body,'Week by week','Patients with a claim, last 12 weeks of service.'),[{label:'Week',key:'name'},num('v')],weekly(PB)); table(section(body,'Month by month','Last 12 months of service.'),[{label:'Month',key:'name'},num('v')],monthly(PB)); }
+        if(!P&&!all) noteBox(body,filt?'Individuals cannot be counted with a payer, provider or service filter: the figures on this page are totals, without patient names. Clear those filters to see the count.':'Individuals can be counted for a whole week, month, quarter or year. Choose one of those periods to see the count. The list by patient is in the Raw data section at the bottom of the page.');
+      } else { const V=D.visits&&D.visits.daily; if(!V){ bigValue(body,'—',def); return; }
+        const from=r?iso(r[0]):V.from, to=r?iso(r[1]):V.to; const byKind={}, byType={}; let tot=0, lk=0;
+        Object.entries(V.days).forEach(([d,types])=>{ if(d<from||d>to) return; Object.entries(types).forEach(([t,v])=>{ const kd=kindOf(t); const a=byKind[kd]=byKind[kd]||[0,0], b=byType[t]=byType[t]||[0,0]; a[0]+=v[0]; a[1]+=v[1]; b[0]+=v[0]; b[1]+=v[1]; tot+=v[0]; lk+=v[1]; }); });
+        const P=!filt&&key?V.patients[key]:null; const src='<strong>Source: eCW report 13.07 (schedule), by appointment date, loaded since '+fmtD(new Date(V.from+'T00:00:00'))+'.</strong> Attended means Check-In, IV in session, IV Complete, IV Locked or Check Out. It does not need a claim, so the current week is up to date. This report has no payer or provider.';
+        const ac=[{label:'Attended',num:1,render:x=>fmt.int(x.a)},{label:'Note locked',num:1,render:x=>fmt.int(x.l)},{label:'Note still open',num:1,render:x=>x.a-x.l?fmt.int(x.a-x.l):'–'}];
+        if(label==='Patients seen'){ bigValue(body,P?fmt.int(P.a||0):'—',def); noteBox(body,src);
+          if(P){ table(section(body,'By kind of appointment',both),[{label:'Kind of appointment',key:'name'},num('v'),{label:'Appointments',num:1,render:x=>fmt.int(x.a)},{label:'Per patient',num:1,render:x=>(x.a/Math.max(1,x.v)).toFixed(1)}],kinds.map(([k,n])=>({name:n,v:P['k:'+k]||0,a:(byKind[k]||[0])[0]})).filter(x=>x.v));
+            table(section(body,'By type of appointment','Individuals with at least one attended appointment of each type in the period.'),[{label:'Type of appointment',key:'name'},num('v'),{label:'Appointments',num:1,render:x=>fmt.int(x.a)}],Object.entries(P).filter(([k])=>k.startsWith('t:')).map(([k,v])=>({name:k.slice(2),v,a:(byType[k.slice(2)]||[0])[0]})).sort((a,b)=>b.v-a.v)); }
+          else noteBox(body,filt?'Not available with a payer, provider or service filter: the schedule report does not carry them.':'Individuals can be counted for a whole week, month, quarter or year. Choose one of those periods to see the count.');
+          table(section(body,'Week by week','Individuals seen, last 12 weeks.'),[{label:'Week',key:'name'},num('v')],weekly(V.patients)); table(section(body,'Month by month','Individuals seen each month.'),[{label:'Month',key:'name'},num('v')],monthly(V.patients));
+          if(V.active) noteBox(body,`<strong>Active patients: ${fmt.int(V.active.count)}.</strong> Individuals with at least one attended appointment in the ${V.active.days} days up to ${fmtD(new Date(V.active.to+'T00:00:00'))}.`);
+        } else { bigValue(body,fmt.int(tot),def); noteBox(body,src+` In this period: ${fmt.int(lk)} with the note locked, ${fmt.int(tot-lk)} with the note still open.`);
+          table(section(body,'By kind of appointment','Attended appointments in the period.'),[{label:'Kind of appointment',key:'name'},...ac],kinds.map(([k,n])=>({name:n,a:(byKind[k]||[0,0])[0],l:(byKind[k]||[0,0])[1]})).filter(x=>x.a));
+          table(section(body,'By type of appointment','Every type with at least one attended appointment in the period.'),[{label:'Type of appointment',key:'name'},...ac],Object.entries(byType).map(([t,v])=>({name:t,a:v[0],l:v[1]})).sort((a,b)=>b.a-a.a)); }
+        noteBox(body,'The list by patient is not on this page. Signed-in users can download the schedule report itself in the Raw data section at the bottom of the page.'); }
     } else { bigValue(body,'',def); }
   }
 
