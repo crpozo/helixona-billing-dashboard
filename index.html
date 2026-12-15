@@ -123,6 +123,9 @@ button.ghost:hover{background:rgba(212,183,122,.12)}
 .tile .v{font-family:"Cormorant Garamond",Georgia,serif;font-size:38px;font-weight:500;line-height:1.1;margin-top:12px;font-variant-numeric:lining-nums}
 .tile .d{font-size:13px;color:var(--ink-2);margin-top:8px}
 .tile .src{font-size:11px;color:var(--muted);margin-top:8px;letter-spacing:.02em}
+th .th-sub{display:block;margin-top:3px;font-size:10.5px;font-weight:400;letter-spacing:0;text-transform:none;opacity:.8;white-space:normal;line-height:1.3}
+.recon-src{margin:8px 0 14px;padding:0;list-style:none;display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+.recon-src b{color:var(--ink)}
 .exp-btn{float:right;margin:0 0 6px 10px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:8px;padding:3px 9px;font:inherit;font-size:10px;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
 .exp-btn:hover{color:var(--ink);border-color:var(--gold-2)}
 @media print{.exp-btn{display:none}}
@@ -521,6 +524,15 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <div class="note" id="funnelNote"></div>
   </section>
 
+  <section class="card section" id="leaks" data-tab="billing" hidden>
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">To fix in eCW</div><h2>Insurance checks received and not recorded in eCW</h2><p class="hint" id="leaksHint"></p></div>
+    </div>
+    <div id="leaksTable" style="margin-top:12px"></div>
+    <p class="hint" id="reconDetail" style="margin:10px 0 0" hidden><a class="ghost" href="private/checks_to_enter.csv">Download the checks to enter, one line per check</a> Check number, payer, amount, date and where the scan is, with what to do for each. Signed-in users only; every download is recorded.</p>
+    <p class="hint" id="reconDetailOff" style="margin:10px 0 0">The check-by-check list (number, payer, amount, date) is offered here on the private site once the checks reconciliation file has been loaded again.</p>
+  </section>
+
   <section class="card section" id="owSection" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Work waiting</div><h2>Unlocked claims and unbilled claims</h2><p class="hint" id="owHint"></p></div>
@@ -558,16 +570,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       </div>
       <hr class="sep">
       <div id="reconSection">
-        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">Bank vs. eCW, by payer</h3>
-        <p class="hint" id="reconHint" style="margin:2px 0 10px"></p>
+        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">Insurance money: what arrived vs. what is recorded in eCW</h3>
+        <div id="reconHint"></div>
         <div id="recon"></div>
+        <h3 style="margin:24px 0 4px;font-size:15px;font-weight:600">Money that cannot be matched insurer by insurer</h3>
+        <p class="hint" style="margin:2px 0 10px">The bank statement does not say who sent a paper check, and most patient payments never become a claim. Click a line for the detail.</p>
+        <div id="recon2"></div>
         <div class="note" id="reconNote"></div>
-      </div>
-      <div id="leaks" hidden>
-        <hr class="sep">
-        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">Insurance checks: where the money leaks</h3>
-        <p class="hint" id="leaksHint" style="margin:2px 0 10px"></p>
-        <div id="leaksTable"></div>
       </div>
     </div>
   </section>
@@ -1058,7 +1067,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     container.innerHTML='';
     const wrap=h('div',{class:'table-wrap'}); container.append(wrap);
     const t=h('table'); const thead=h('thead'); const tr=h('tr');
-    cols.forEach(c=>{ const th=h('th',{class:c.num?'n':'' ,text:c.label}); helpTip(th, c.label); tr.append(th); }); thead.append(tr); t.append(thead);
+    cols.forEach(c=>{ const th=h('th',{class:c.num?'n':'' ,text:c.label}); helpTip(th, c.label); if(c.sub) th.append(h('span',{class:'th-sub',text:' '+c.sub})); tr.append(th); }); thead.append(tr); t.append(thead);
     const tb=h('tbody');
     rows.forEach(r=>{ const trr=h('tr',{class:(r._class||'')+(opts.onRow&&(!r._class||r._row)?' clickable':'')}); if(opts.onRow&&(!r._class||r._row)){ trr.tabIndex=0; trr.addEventListener('click',()=>opts.onRow(r)); trr.addEventListener('keydown',e=>{ if(e.key==='Enter') opts.onRow(r); }); } cols.forEach(c=>{ const td=h('td',{class:c.num?'n':''}); const v=c.render?c.render(r):r[c.key]; if(v&&v.nodeType) td.append(v); else td.textContent=v; trr.append(td); }); tb.append(trr); });
     t.append(tb); wrap.append(t);
@@ -1404,8 +1413,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       if(k.noCopy.n) return `${k.noCopy.n} checks Blue Shield says were cashed have no copy at Helixona.`;
       return 'In order.'; };
     fam.push({name:'All insurers',k:kAll,_class:'total'});
-    el('leaksHint').textContent=`Every check the clinic has on file (scanned into SharePoint, or logged in the Insurance Check Tracker) in the period, looked up in eCW by check number. Last reconciliation run ${CK.reconciledAt||'—'}.`;
-    table(el('leaksTable'),[{label:'Payer',key:'name'},{label:'Checks on file',num:1,render:r=>fmt.int(r.k.scanned.n+r.k.trackerOnly.n)},{label:'Amount',num:1,render:r=>fmt.usd(r.k.scanned.amt+r.k.trackerOnly.amt)},{label:'Posted in eCW',num:1,render:r=>fmt.usd(r.k.posted)},{label:'Not in eCW',num:1,render:r=>r.k.notInEcw.n?h('span',{class:'pill crit',text:`${fmt.usd(r.k.notInEcw.amt)} · ${r.k.notInEcw.n}`}):'–'},{label:'Entered, unposted',num:1,render:r=>r.k.unposted>0.5?fmt.usd(r.k.unposted):'–'},{label:'Logged, no scan',num:1,render:r=>r.k.trackerOnly.n?`${fmt.usd(r.k.trackerOnly.amt)} · ${r.k.trackerOnly.n}`:'–'},{label:'Cashed, no copy',num:1,render:r=>r.k.noCopy.n?`${fmt.usd(r.k.noCopy.amt)} · ${r.k.noCopy.n}`:'–'},{label:'What to do',render:r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:260px;white-space:normal;line-height:1.45',text:action(r)})}],fam,{onRow:r=>{ const row=rr.find(x=>x.name===r.name); if(row) openRecon({...row,s:row.k.scanned.amt}); }});
+    el('leaksHint').textContent=`Every insurance check the clinic received in the period (scanned into SharePoint, or logged in the Insurance Check Tracker), looked up in eCW by its check number. Follows the Period and Payer filters. Checks through ${CK.lastDate||'—'}; last comparison with eCW ${(CK.reconciledAt||'—').slice(0,10)}, so checks entered after that day still show as pending.`;
+    table(el('leaksTable'),[{label:'Payer',key:'name'},{label:'Checks received',sub:'scanned or in the tracker',num:1,render:r=>fmt.int(r.k.scanned.n+r.k.trackerOnly.n)},{label:'Amount received',num:1,render:r=>fmt.usd(r.k.scanned.amt+r.k.trackerOnly.amt)},{label:'Recorded in eCW',sub:'applied to claims',num:1,render:r=>fmt.usd(r.k.posted)},{label:'To enter in eCW',sub:'no payment in eCW under that check number',num:1,render:r=>r.k.notInEcw.n?h('span',{class:'pill crit',text:`${fmt.usd(r.k.notInEcw.amt)} · ${r.k.notInEcw.n} checks`}):'–'},{label:'To apply to claims',sub:'entered in eCW, not applied',num:1,render:r=>r.k.unposted>0.5?fmt.usd(r.k.unposted):'–'},{label:'To scan',sub:'in the tracker, no scan',num:1,render:r=>r.k.trackerOnly.n?`${fmt.usd(r.k.trackerOnly.amt)} · ${r.k.trackerOnly.n} checks`:'–'},{label:'To find',sub:'Blue Shield says cashed, no copy here',num:1,render:r=>r.k.noCopy.n?`${fmt.usd(r.k.noCopy.amt)} · ${r.k.noCopy.n} checks`:'–'},{label:'What to do',render:r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:220px;white-space:normal;line-height:1.45',text:action(r)})}],fam,{onRow:r=>{ const row=rr.find(x=>x.name===r.name); if(row) openRecon({...row,s:row.k.scanned.amt}); }});
   }
 
   // ---------- bank deposits & reconciliation ----------
@@ -1477,11 +1486,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const otherB=Object.entries(eft).filter(([k])=>!fams.includes(k)&&inSel(k)).reduce((a,[,v])=>a+v,0);
     const tol=(e,b)=>Math.max(2000,0.03*Math.max(e,b));
     const read=(r)=>{ const {e,b,s,k}=r; const got=b+s; const d=got-e;
-      if(e===0&&got===0) return 'Nothing posted in eCW and nothing received in this period.';
-      if(k&&k.notInEcw.amt>tol(e,got)/2) return `${fmt.usd(k.notInEcw.amt)} in ${k.notInEcw.n} checks are on file (scanned or logged in the tracker) but have no payment in eCW. Enter them.`+(k.unposted>1000?` Another ${fmt.usd(k.unposted)} is entered but not applied to claims.`:'');
-      if(Math.abs(d)<=tol(e,got)) return 'Matches. What arrived (EFT plus scanned checks) is posted in eCW.';
-      if(d>0) return `Received ${fmt.usd(d)} more than eCW shows on this period’s claims: remittances for earlier service dates, or not yet posted.`;
-      return s>0||b>0 ? `eCW posted ${fmt.usd(-d)} more than what is on file: checks not scanned into SharePoint, virtual-card payments, or money for this period that arrived outside it.` : `Pays by paper check and nothing is scanned for this period: its ${fmt.usd(e)} of postings sit inside the unidentified check deposits.`; };
+      if(e===0&&got===0) return 'Nothing arrived and nothing is recorded in eCW in this period.';
+      if(k&&k.notInEcw.amt>tol(e,got)/2) return `Enter the ${fmt.int(k.notInEcw.n)} checks (${fmt.usd(k.notInEcw.amt)}) that arrived and have no payment in eCW.`+(k.unposted>1000?` Also apply ${fmt.usd(k.unposted)} that is entered in eCW but not applied to any claim.`:'');
+      if(Math.abs(d)<=tol(e,got)) return 'Matches: what arrived is recorded in eCW.';
+      if(d>0) return `${fmt.usd(d)} arrived that eCW does not show on this period’s visits: payments for earlier visits, or not recorded yet.`;
+      return s>0||b>0 ? `eCW records ${fmt.usd(-d)} more than the transfers and scanned checks add up to: checks deposited without a scan, virtual-card payments, or money for these visits that arrived outside the period.` : `Pays by paper check and none is scanned for this period: the ${fmt.usd(e)} recorded in eCW is inside the bank’s unidentified check deposits.`; };
     const rr=fams.map(fm=>({name:fm,e:(E[fm]||[0])[0],b:eft[fm]||0,k:ckFam(fm)})); if(!payerSel||otherE||otherB) rr.push({name:'Other insurers',e:otherE,b:otherB,k:ckFam('Other insurers')});
     rr.forEach(r=>{ r.s=r.k.scanned.amt; });
     const te=rr.reduce((a,r)=>a+r.e,0), tb=rr.reduce((a,r)=>a+r.b,0), ts=rr.reduce((a,r)=>a+r.s,0);
@@ -1489,14 +1498,29 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const checks=sumCat(rows,'checks'); const patE=sl.reduce((a,c)=>a+c[M.patientPayments],0); const patB=sumCat(rows,'patient_card')+sumCat(rows,'patient_other');
     const ckStart=CK&&CK.months.length?CK.months[0]:null; const checksSinceScans=ckStart?rows.filter(c=>c.cat==='checks'&&c.month>=ckStart).reduce((a,c)=>a+c.amount,0):0;
     const out=[...rr.map(r=>({...r,reading:read(r)})),
-      {name:'All insurers',e:te,b:tb,s:ts,k:kAll,reading:(kAll.notInEcw.amt>5000?`${fmt.usd(kAll.notInEcw.amt)} in ${kAll.notInEcw.n} checks received and not posted in eCW. `:'')+(te>tb+ts?`eCW has posted ${fmt.usd(te-tb-ts)} beyond the EFTs and the scanned checks; it must be inside the unscanned part of the ${fmt.usd(checks)} of check deposits.`:`Received ${fmt.usd(tb+ts-te)} more than eCW shows posted on this period’s claims.`),_class:'total'},
-      {name:'Check deposits (payer unknown)',e:null,b:checks,s:ts,k:null,reading:ckStart?`The bank received ${fmt.usd(checks)} in checks; scanned checks in SharePoint total ${fmt.usd(ts)}. Scanning started ${fmt.monthLong(ckStart)}; from then on the bank received ${fmt.usd(checksSinceScans)} in checks, so scans cover ${fmt.pct(checksSinceScans?Math.min(1.5,ts/checksSinceScans):NaN)} of the deposits. The rest is patient checks and checks that were deposited without a scan.`:'The statement does not show who sent each check.'},
+      {name:'All insurers',e:te,b:tb,s:ts,k:kAll,reading:(kAll.notInEcw.amt>5000?`${fmt.int(kAll.notInEcw.n)} checks (${fmt.usd(kAll.notInEcw.amt)}) arrived and are not recorded in eCW. `:'')+(te>tb+ts?`eCW records ${fmt.usd(te-tb-ts)} more than the transfers and scanned checks add up to; that money is inside the bank’s check deposits that were not scanned.`:`${fmt.usd(tb+ts-te)} more arrived than eCW records on this period’s visits.`),_class:'total'},
+      {name:'Check deposits (sender not on the statement)',e:null,b:checks,s:ts,k:null,reading:ckStart?`The bank received ${fmt.usd(checks)} in checks; scanned checks in SharePoint total ${fmt.usd(ts)}. Scanning started ${fmt.monthLong(ckStart)}; from then on the bank received ${fmt.usd(checksSinceScans)} in checks, so scans cover ${fmt.pct(checksSinceScans?Math.min(1.5,ts/checksSinceScans):NaN)} of the deposits. The rest is patient checks and checks that were deposited without a scan.`:'The statement does not show who sent each check.'},
       {name:'Patients (cards + RepeatMD)',e:patE,b:patB,s:0,k:null,reading:`Patients paid ${fmt.usd(patB)} by card and through RepeatMD, but eCW claims show only ${fmt.usd(patE)} of patient payments. The rest is program fees, packages and products that never go through a claim, so the claim reports do not see them.`}];
     const provSel=F.provider.get(), visitSel=F.visit.get();
-    el('reconHint').textContent=`Follows the period and payer filters. eCW posted: what eCW says each insurer paid on claims with service dates in the period. Bank EFT: what the insurer wired during the period. SharePoint checks: the paper checks scanned into the Insurance Checks folders in the period. Difference = EFT + checks − eCW.`+((provSel||visitSel)?' The provider and service filters apply to the eCW side only, so the columns are not comparable while those filters are on.':'')+(CK?'':' (No check feed loaded: the SharePoint column is empty.)');
+    el('reconHint').innerHTML=`<p class="hint" style="margin:2px 0 0">Where each number comes from. Follows the Period and Payer filters.</p><ul class="recon-src"><li><b>Arrived by bank transfer</b>: the bank statement, deposits that carry the insurer’s name, by the day the money arrived. Only Anthem / Blue Cross CA and Medicare pay this way.</li><li><b>Arrived by paper check</b>: the checks scanned into the Insurance Checks folders in SharePoint, by the day they were deposited${ckStart?` (scanning started ${fmt.monthLong(ckStart)})`:''}.</li><li><b>Recorded in eCW</b>: eCW report 361.05, insurer payments posted on claims for visits in the period.</li><li><b>Gap</b> = arrived − recorded. The bank side goes by the day the money arrived and eCW by the day of the visit, so a small gap is normal. <b>Checks to enter in eCW</b> is the part to act on: checks that are on file and have no payment in eCW.</li></ul>`+((provSel||visitSel)?'<p class="hint" style="margin:0 0 10px">The provider and service filters change the eCW column only, so the columns cannot be compared while those filters are on.</p>':'')+(CK?'':'<p class="hint" style="margin:0 0 10px">No check feed is loaded: the paper check column is empty.</p>');
     LASTB={sl,rows,E,eft,checks,te,tb,ts,ck};
     out.forEach(o=>{ if(o._class==='total'){ o._class='total clickable'; o._row=true; } });
-    table(el('recon'), [{label:'Payer',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},{label:'eCW posted',num:1,render:r=>r.e==null?'–':fmt.usd(r.e)},{label:'Bank EFT',num:1,render:r=>r.s===r.b&&r.e==null?'':fmt.usd(r.b)},{label:'SharePoint checks',num:1,render:r=>r.k||r.e==null?fmt.usd(r.s):'–'},{label:'Difference',num:1,render:r=>r.e==null?'–':fmt.usd(r.b+r.s-r.e)},{label:'Reading',render:r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:360px;max-width:640px;white-space:normal;line-height:1.45',text:r.reading})}], out, {onRow:openRecon});
+    const two=(top,bottom,cls)=>{ const w=h('span',{style:'display:block;white-space:normal;line-height:1.35'}); w.append(h('span',{style:'display:block',text:top})); if(bottom) w.append(cls?h('span',{class:'pill '+cls,style:'margin-top:4px;font-size:11px;white-space:nowrap',text:bottom}):h('span',{style:'display:block;font-size:11.5px;color:var(--ink-2)',text:bottom})); return w; };
+    const gap=r=>{ const d=r.b+r.s-r.e, ok=Math.abs(d)<=tol(r.e,r.b+r.s); return two((d>0?'+':'')+fmt.usd(d), ok?'matches':d>0?'arrived, not in eCW':'in eCW, not traced', ok?'good':'warn'); };
+    const say=r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:230px;max-width:520px;white-space:normal;line-height:1.45',text:r.reading});
+    table(el('recon'), [{label:'Insurer',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},
+      {label:'Arrived by bank transfer',sub:'bank statement',num:1,render:r=>r.b?fmt.usd(r.b):'–'},
+      {label:'Arrived by paper check',sub:'checks scanned in SharePoint',num:1,render:r=>r.s?fmt.usd(r.s):'–'},
+      {label:'Total arrived',sub:'transfer + checks',num:1,render:r=>h('strong',{text:fmt.usd(r.b+r.s)})},
+      {label:'Recorded in eCW',sub:'eCW report 361.05',num:1,render:r=>h('strong',{text:fmt.usd(r.e)})},
+      {label:'Gap',sub:'arrived − recorded',num:1,render:gap},
+      {label:'Checks to enter in eCW',sub:'on file, no payment in eCW',num:1,render:r=>r.k&&r.k.notInEcw.amt>0.5?two(fmt.usd(r.k.notInEcw.amt),fmt.int(r.k.notInEcw.n)+' checks','crit'):'–'},
+      {label:'What to do',render:say}], out.filter(o=>o.e!=null&&!o.name.startsWith('Patients')), {onRow:openRecon,all:1});
+    table(el('recon2'), [{label:'Money',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},
+      {label:'On the bank statement',sub:'by the day it arrived',num:1,render:r=>h('strong',{text:fmt.usd(r.b)})},
+      {label:'Compared with',num:1,render:r=>r.e==null?two(fmt.usd(r.s),'checks scanned in SharePoint'):two(fmt.usd(r.e),'patient payments on eCW claims')},
+      {label:'Not explained by it',num:1,render:r=>fmt.usd(r.b-(r.e==null?r.s:r.e))},
+      {label:'What it means',render:say}], out.filter(o=>o.e==null||o.name.startsWith('Patients')), {onRow:openRecon,all:1});
     renderLeaks(rr, kAll);
     const leak=kAll.notInEcw.amt+kAll.trackerOnly.amt*0;
     el('reconNote').innerHTML=`<strong>What this tells us.</strong> Medicare and Anthem pay electronically and the bank agrees with eCW for both. Blue Shield, Cigna, United and the rest pay by paper check; since ${ckStart?fmt.monthLong(ckStart):'the scans began'} every check is scanned into SharePoint, so those insurers can be matched too. `+(kAll.notInEcw.amt>0?`The leak is not in the bank but in posting: <strong>${fmt.usd(kAll.notInEcw.amt)} in ${kAll.notInEcw.n} checks</strong> have been received and never entered in eCW${kAll.unposted>0?`, and another ${fmt.usd(kAll.unposted)} was entered but not applied to claims`:''}. Until they are posted, eCW understates collections and keeps chasing balances that were already paid. `:'')+`Patient cash is a different story: the practice collects far more from patients than the claim reports show, because memberships and cash-pay services never become claims.`;
@@ -2229,7 +2253,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     var box=document.querySelector('.hdr-right'), before=document.getElementById('themeBtn');
     var add=function(text,href,title){ if(!box) return; var a=document.createElement('a'); a.className='ghost'; a.href=href; a.textContent=text; if(title) a.title=title; box.insertBefore(a,before); };
     fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); }
-      rawReports(s.raw||[]); }).catch(function(){});
+      rawReports(s.raw||[]); if(s.checksToEnter){ var a=document.getElementById('reconDetail'), o=document.getElementById('reconDetailOff'); if(a) a.hidden=false; if(o) o.hidden=true; } }).catch(function(){});
     // the eCW reports as they were received: patient-level files, offered only here, behind sign-in
     var rawReports=function(list){ if(!list.length) return; var wraps=document.querySelectorAll('.wrap'); var card=document.createElement('div'); card.className='card'; card.style.marginTop='24px';
       var hd=document.createElement('h2'); hd.textContent='Raw data: the eCW reports'; var p=document.createElement('p'); p.className='hint'; p.textContent='The reports exactly as they came out of eCW, one row per line, before anything is added up. They contain patient names: signed-in users only, and every download is recorded.';

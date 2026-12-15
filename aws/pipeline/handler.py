@@ -248,6 +248,7 @@ def refresh(event):
     data_js = os.path.join(WORK, "data.js"); checks_js = os.path.join(WORK, "checks.js"); inquiries_js = os.path.join(WORK, "inquiries.js")
     have_inquiries = fetch("site/inquiries.js", inquiries_js)
     finance_js = os.path.join(WORK, "finance.js"); fetch("site/finance.js", finance_js)
+    checks_todo = os.path.join(WORK, "checks_to_enter.csv")      # one line per check that needs work: private, it carries check numbers
 
     def build(js, var, *args):
         """Runs a build script over js. If the script fails or writes something unreadable, js is put back as it was."""
@@ -295,7 +296,7 @@ def refresh(event):
         if "checks" in newest:
             path, info = newest["checks"]
             try:
-                build(checks_js, "window.CHECKS_DATA", os.path.join(SCRIPTS, "build_checks.py"), path)
+                build(checks_js, "window.CHECKS_DATA", os.path.join(SCRIPTS, "build_checks.py"), path, "--detail", checks_todo)
                 have_checks = True; changed.add("checks"); sources["checks"] = info
             except Exception as e:
                 print("NOT READ checks", e)
@@ -329,7 +330,7 @@ def refresh(event):
         feed = checks_feed(messages)
         if feed:
             try:
-                build(checks_js, "window.CHECKS_DATA", os.path.join(SCRIPTS, "build_checks.py"), feed)
+                build(checks_js, "window.CHECKS_DATA", os.path.join(SCRIPTS, "build_checks.py"), feed, "--detail", checks_todo)
                 have_checks = True; changed.add("checks"); sources["checks"] = {"file": "checks server", "received": now.strftime("%Y-%m-%d %H:%M"), "by": "schedule"}
             except Exception as e:
                 print("NOT READ checks feed", e)
@@ -370,6 +371,8 @@ def refresh(event):
     js = {"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"}
     if "data" in changed: S3.upload_file(data_js, BUCKET, "site/data.js", ExtraArgs=js)
     if "checks" in changed: S3.upload_file(checks_js, BUCKET, "site/checks.js", ExtraArgs=js)
+    if "checks" in changed and os.path.exists(checks_todo):
+        S3.upload_file(checks_todo, BUCKET, "private/checks_to_enter.csv", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "text/csv; charset=utf-8"})
     if "tracker" in changed: S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs=js)       # (again, harmlessly, when it came from SharePoint)
 
     if changed & {"claims", "visits"}:      # the patient-level worklist, for signed-in users only
@@ -399,7 +402,7 @@ def refresh(event):
     if have_checks:
         dates["checks"] = (load_js(checks_js, "window.CHECKS_DATA").get("reconciledAt") or "")[:10]
     status = {"refreshedAt": now.strftime("%Y-%m-%d %H:%M"), "timezone": TZ_NAME, "changed": sorted(changed), "dataThrough": dates,
-              "sources": sources, "messages": messages[-20:], "worklist": exists("private/worklist.xlsx"), "raw": raw}
+              "sources": sources, "messages": messages[-20:], "worklist": exists("private/worklist.xlsx"), "checksToEnter": exists("private/checks_to_enter.csv"), "raw": raw}
     if changed or messages or not previous:     # a quiet scheduled run leaves the last status as it is
         S3.put_object(Bucket=BUCKET, Key="status.json", Body=json.dumps(status, indent=1).encode(), ContentType="application/json", CacheControl="no-store", ServerSideEncryption="AES256")
     return {"changed": sorted(changed), "messages": messages, "dataThrough": dates, "haveData": have_data}
