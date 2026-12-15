@@ -516,7 +516,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     </div>
     <div id="funnel"></div>
     <h3 style="margin:26px 0 4px;font-size:16px;font-weight:600">The same balance by eCW claim status</h3>
-    <p class="hint" style="margin:2px 0 10px">Every status code with an open balance, exactly as eCW exports it. The last column says what the payments on those claims show. What each code means in your workflow, for example denied and in appeal or records requested, has to come from billing.</p>
+    <p class="hint" style="margin:2px 0 10px">Every status code with an open balance, exactly as eCW exports it. The last column says what the payments on those claims show. The name next to each code is eCW’s own (dictionary report 43.11).</p>
     <div id="funnelStatus"></div>
     <div class="note" id="funnelNote"></div>
   </section>
@@ -722,7 +722,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
 
   <section class="card section" data-tab="billing">
     <div class="card-head">
-      <div><h2>Claims by eCW status code</h2><p class="hint">Status codes exactly as exported. Meaning of each code to be confirmed with the billing team.</p></div>
+      <div><h2>Claims by eCW status code</h2><p class="hint">Each code with the name eCW gives it (dictionary report 43.11).</p></div>
     </div>
     <div id="statuses"></div>
   </section>
@@ -741,7 +741,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       <div><b>Open balance by age</b>Balance still due, grouped by how long ago the service happened. The older the bucket, the harder it is to collect.</div>
       <div><b>Outstanding (A/R)</b>The official total of every unpaid balance in eCW on the report date, aged by claim date. The number to quote as "what we are owed".</div>
       <div><b>How to read a payer row</b>High contractual with a low balance: the payer adjudicates and pays. Low contractual with a high balance: the payer has not responded. High write-offs: money was let go, ask why.</div>
-      <div><b>Claim status code</b>The workflow state eCW assigned to the claim (submitted, paid, denied, patient balance, etc.). Meaning of each code to be confirmed with billing.</div>
+      <div><b>Claim status code</b>The workflow state eCW assigned to the claim (submitted, paid, denied, patient balance, etc.). The name of each code comes from eCW’s dictionary report 43.11.</div>
     </div>
   </section>
 
@@ -1094,6 +1094,10 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       host.parentNode.insertBefore(b,host); }); }
   { let due=0; new MutationObserver(()=>{ if(due) return; due=requestAnimationFrame(()=>{ due=0; addExports(); }); }).observe(document.body,{childList:true,subtree:true}); }
 
+  // eCW's own names for its claim status codes (dictionary report 43.11, Dec 15, 2026). A code that is not listed is shown as it is.
+  const STATUS_NAMES={"277A":"277 Accepted","277F":"277 Finalized","277P":"277 Pending","277R":"277 Rejected","277RV":"277 Review","277T":"277 Timeout","42CR":"Crossover","43PA":"Partial Payment","52IN":"In Process","54IN":"In Appeal","55PA":"Payment Posting","59PA":"Paper Claim Mailed","64RE":"Ready to Submit to Symplisend","66RE":"Requires Further Review","67BS":"BS of CA appeals- underpayment","68RE":"Ready to Bill - Symplisend CC","71SE":"Settled","72CL":"Claim sent via Symplisend","73PA":"Paid to Patient","74UN":"Underpayment","75PR":"Provider Assistance","76AP":"Appeals sent via Portal","77AP":"Appeals sent via Fax","78AP":"Appeals sent via paper","79CL":"Claim / Notes sent via Portal","80CL":"Claim / Notes sent via Fax","81CL":"Claim / Notes sent via paper","82PA":"Paid to Provider Wrong Address","83PA":"Paid to Provider - Not cleared","84PA":"Paid in Full","86IN":"Insur Sent Check to Pt","87PA":"Payer Contact","997":"997 Rejected","997A":"997 Accepted","9CCPE":"Code Correct Error","9PE":"Pending With Errors","CC":"Consolidated Claim","CCC":"Claim Consolidation Completed","CHA":"Clearinghouse Accepted","CHR":"Clearinghouse Rejected","CMC":"Ready to Submit (Electronic)","CMS":"Submitted","EPD":"Denied by the payer (ERA)","INA":"Insurance Accepted","INR":"Insurance Rejected","PAT":"Patient","PCC":"Pending Claim Consolidation","PCM":"Print HCFA","PEN":"Pending","RULE":"Rule Engine Error","SAE":"Sliding Adjustment Error"};
+  const STATUS_LABELS=D.dims.status.map(c=>STATUS_NAMES[c]?c+' · '+STATUS_NAMES[c]:c);
+
   // ---------- render ----------
   function render(){
     const rows = slice(); const T = totals(rows);
@@ -1179,7 +1183,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {n:'Collection rate', i:ratePill(Ti.rate), p:ratePill(Tp.rate)},
       {n:'Balance due', i:fmt.usd(Ti.balanceDue), p:fmt.usd(Tp.balanceDue)},
     ]);
-    el('split').append(h('div',{class:'note',html:`Across all claims in this selection, insurers paid <strong>${fmt.usd(T.payerPayments)}</strong> and patients paid <strong>${fmt.usd(T.patientPayments)}</strong> (patient payments include copays and balances on insurance claims).<br><br>Of the <strong>${fmt.usd(T.balanceDue)}</strong> still due, <strong>${fmt.usd(split.ins)}</strong> is waiting on insurers and <strong>${fmt.usd(split.pat)}</strong> is owed by patients (claims billed to the patient directly, or moved to eCW status PAT, patient responsibility; status meaning to be confirmed with billing).`}));
+    el('split').append(h('div',{class:'note',html:`Across all claims in this selection, insurers paid <strong>${fmt.usd(T.payerPayments)}</strong> and patients paid <strong>${fmt.usd(T.patientPayments)}</strong> (patient payments include copays and balances on insurance claims).<br><br>Of the <strong>${fmt.usd(T.balanceDue)}</strong> still due, <strong>${fmt.usd(split.ins)}</strong> is waiting on insurers and <strong>${fmt.usd(split.pat)}</strong> is owed by patients (claims billed to the patient directly, or moved to eCW status PAT, patient responsibility).`}));
 
     // Payers
     const gp = group(rows,'payer');
@@ -1249,7 +1253,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
 
     // Statuses
     const gs = group(rows,'status');
-    const srows=[...gs.entries()].map(([i,rs])=>({name:D.dims.status[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
+    const srows=[...gs.entries()].map(([i,rs])=>({name:STATUS_LABELS[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
     renderModalities(rows);
     renderBank();
     renderFunnel(rows); renderAppointments(rows); renderFinance(cashTile); renderJourney(rows); renderInquiries();
@@ -1550,8 +1554,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       const ga=group(rows,'aging'); const ar=D.agingBuckets.map((b,i)=>({name:b,v:ga.has(i)?sum(ga.get(i),'balanceDue'):0})); ar.push({name:'Total',v:T.balanceDue,_class:'total'});
       table(section(body,'By age of the claim','Aged by date of service. Commercial payers often limit appeals and timely filing to 90–180 days.'),[{label:'Age',key:'name'},{label:'Balance due',num:1,render:r=>fmt.usd(r.v)},{label:'Share',num:1,render:r=>fmt.pct(T.balanceDue?r.v/T.balanceDue:NaN)}],ar);
       payerTable('balanceDue','By payer','Who owes it.');
-      const sg=group(rows,'status'); const sr=[...sg.entries()].map(([i,rs])=>({name:D.dims.status[i],v:sum(rs,'balanceDue'),t:totals(rs)})).filter(r=>r.v>0.5).sort((a,b)=>b.v-a.v).slice(0,10);
-      table(section(body,'By eCW claim status','Top ten status codes by open balance, as exported. Their meaning is to be confirmed with billing.'),[{label:'Status',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Balance due',num:1,render:r=>fmt.usd(r.v)}],sr);
+      const sg=group(rows,'status'); const sr=[...sg.entries()].map(([i,rs])=>({name:STATUS_LABELS[i],v:sum(rs,'balanceDue'),t:totals(rs)})).filter(r=>r.v>0.5).sort((a,b)=>b.v-a.v).slice(0,10);
+      table(section(body,'By eCW claim status','Top ten status codes by open balance, with the name eCW gives each one.'),[{label:'Status',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Balance due',num:1,render:r=>fmt.usd(r.v)}],sr);
     } else if(label==='Patients'||label==='Patients seen'||label==='Appointments'){
       const filt=!!(F.payer.get()||F.provider.get()||F.visit.get()); const key=periodKey(); const r=activeRange();
       const num=k=>({label:k==='v'?'Patients':k,num:1,render:x=>fmt.int(x.v)}); const kinds=KINDS.slice(1);
@@ -1647,13 +1651,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     if(dim==='payer'){ const og=new Map(); rows.forEach(c=>{ const o=c[ORIG]; if(!og.has(o)) og.set(o,[]); og.get(o).push(c); }); if(og.size>1){ const o=[...og.entries()].map(([i,rs])=>({name:D.dims.payerOrig[i],t:totals(rs)})).sort((a,b)=>b.t.billed-a.t.billed); o.push({name:'Total',t:T,_class:'total'}); table(sec('Payer names as recorded in eCW','This insurer appears under more than one name in eCW; they are combined on the dashboard.'),[{label:'eCW payer name',key:'name'},...stdCols],o); } }
     if(dim==='resource'){ const gv2=group(rows,'vstatus'); const vrows2=[...gv2.entries()].map(([i,rs])=>({name:D.dims.vstatus[i],t:totals(rs),unb:rs.reduce((a,c)=>a+(c[M.billed]===0?c[M.claims]:0),0)})).sort((a,b)=>b.t.claims-a.t.claims); vrows2.push({name:'Total',t:T,unb:zero,_class:'total'}); table(sec('By visit status','Locked and checked-out notes can be billed; the rest are still open.'),[{label:'Visit status',key:'name'},{label:'Visits',num:1,render:r=>fmt.int(r.t.claims)},{label:'No charge yet',num:1,render:r=>r.unb?fmt.int(r.unb):'–'},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)}],vrows2);
       const gw2=group(rows,'week'); const wrows=weeks.filter(w=>gw2.has(w)).map(w=>({name:fmt.weekLong(w),t:totals(gw2.get(w)),nl:gw2.get(w).reduce((a,c)=>a+(['IV Locked','Check Out'].includes(D.dims.vstatus[c[K.vstatus]])?0:c[M.claims]),0)})).reverse(); table(sec('By week','Most recent week first.'),[{label:'Week',key:'name'},{label:'Visits',num:1,render:r=>fmt.int(r.t.claims)},{label:'Not locked',num:1,render:r=>r.nl?fmt.int(r.nl):'–'},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)}],wrows); }
-    table(sec('By eCW claim status','Where the claims sit in the eCW workflow. Codes are shown as exported; their meaning is to be confirmed with billing.'),[{label:'Status code',key:'name'},...stdCols],byDim('status',D.dims.status,'balanceDue'));
+    table(sec('By eCW claim status','Where the claims sit in the eCW workflow. Each code is shown with the name eCW gives it.'),[{label:'Status code',key:'name'},...stdCols],byDim('status',STATUS_LABELS,'balanceDue'));
     if(dim!=='visit') table(sec('By service'),[{label:'Service',key:'name'},...stdCols],byDim('visit',D.dims.visit,'billed').slice(0,13).concat([]).filter((r,i,a)=>r._class||i<12).concat(byDim('visit',D.dims.visit,'billed').filter(r=>r._class)).filter((r,i,a)=>a.findIndex(x=>x.name===r.name)===i));
     if(dim!=='payer') table(sec('By payer'),[{label:'Payer',key:'name'},...stdCols],byDim('payer',D.dims.payer,'billed'));
     const gm=group(rows,'month'); const mrows=months.filter(m=>gm.has(m)).map(m=>({name:fmt.monthLong(m),t:totals(gm.get(m))})); mrows.push({name:'Total',t:T,_class:'total'});
     table(sec('By month of service'),[{label:'Month',key:'name'},...stdCols],mrows);
     // Line detail (most granular level available on this page)
-    const lines=rows.map(c=>({month:fmt.week(c[K.week]),payer:D.dims.payerOrig[c[ORIG]],visit:D.dims.visit[c[K.visit]],provider:D.dims.provider[c[K.provider]],status:D.dims.status[c[K.status]],vstatus:D.dims.vstatus[c[K.vstatus]],aging:D.agingBuckets[c[K.aging]],claims:c[M.claims],billed:c[M.billed],paid:c[M.payments],due:c[M.balanceDue]})).sort((a,b)=>b.due-a.due).slice(0,200);
+    const lines=rows.map(c=>({month:fmt.week(c[K.week]),payer:D.dims.payerOrig[c[ORIG]],visit:D.dims.visit[c[K.visit]],provider:D.dims.provider[c[K.provider]],status:STATUS_LABELS[c[K.status]],vstatus:D.dims.vstatus[c[K.vstatus]],aging:D.agingBuckets[c[K.aging]],claims:c[M.claims],billed:c[M.billed],paid:c[M.payments],due:c[M.balanceDue]})).sort((a,b)=>b.due-a.due).slice(0,200);
     table(sec('Line detail','Each line is a group of claims with the same week, payer, service, provider, status and age. Sorted by balance due; top 200 lines.'),[{label:'Week of',key:'month'},{label:'Payer',key:'payer'},{label:'Service',key:'visit'},{label:'Provider',key:'provider'},{label:'Claim status',key:'status'},{label:'Visit status',key:'vstatus'},{label:'Age',key:'aging'},{label:'Claims',num:1,render:r=>fmt.int(r.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.paid)},{label:'Balance due',num:1,render:r=>fmt.usd(r.due)}],lines);
     body.append(h('div',{class:'note',html:'Individual claim numbers and patient accounts are not included on this page because it is published on a public site. The same drill-down can show claim-by-claim detail on a private copy.'}));
     el('detailModal').classList.add('open'); document.body.style.overflow='hidden'; el('detailModal').scrollTop=0;
@@ -1874,8 +1878,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     return {st,tot};
   }
   function funnelStatusRows(rows){ const g=group(rows,'status'); return [...g.entries()].map(([i,rs])=>{ const bal=sum(rs,'balanceDue'), nr=rs.reduce((a,c)=>a+(c[M.balanceNoResp]||0),0), old=rs.reduce((a,c)=>a+(c[K.aging]>4?c[M.balanceDue]:0),0);
-      return {name:D.dims.status[i],bal,nr,old,n:rs.reduce((a,c)=>a+(c[M.openClaims]||0),0),t:totals(rs)}; }).filter(r=>r.bal>0.5).sort((a,b)=>b.bal-a.bal); }
-  const fnShows=r=>{ if(r.name==='PAT') return 'Balance moved to the patient.'; const s=r.bal?r.nr/r.bal:0; const paid=r.t.billed?r.t.payments/r.t.billed:0;
+      return {name:STATUS_LABELS[i],bal,nr,old,n:rs.reduce((a,c)=>a+(c[M.openClaims]||0),0),t:totals(rs)}; }).filter(r=>r.bal>0.5).sort((a,b)=>b.bal-a.bal); }
+  const fnShows=r=>{ if(/^PAT\b/.test(r.name)) return 'Balance moved to the patient.'; const s=r.bal?r.nr/r.bal:0; const paid=r.t.billed?r.t.payments/r.t.billed:0;
     if(s>=0.85) return 'No insurer payment or adjustment is posted on these claims: still waiting for an answer.'; if(s<=0.2) return `The insurer has answered (${fmt.pct(paid)} of billed paid so far) and this is what remains.`; return `Mixed: ${fmt.pct(s)} of this balance has no insurer answer posted.`; };
   function renderFunnel(rows){
     const sec=el('funnelSection'); if(!sec) return; const r=funnelBlock(el('funnel'),rows,true); if(!r) return;
@@ -1896,7 +1900,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const cols=first=>[{label:first,key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.n)},{label:'Balance',num:1,render:r=>fmt.usd(r.v)},{label:'Share',num:1,render:r=>fmt.pct(amt?r.v/amt:NaN)}];
     table(section(body,'By payer','Who owes it.'),cols('Payer'),by('payer',D.dims.payer));
     table(section(body,'By service','Every service in this stage.'),cols('Service'),by('visit',D.dims.visit));
-    table(section(body,'By eCW claim status','Status codes as exported.'),cols('Status code'),by('status',D.dims.status));
+    table(section(body,'By eCW claim status','Status codes as exported.'),cols('Status code'),by('status',STATUS_LABELS));
     const bm={}; rows.forEach(c=>{ const o=bm[c[K.month]]=bm[c[K.month]]||{v:0,n:0}; o.v+=fnAmt[k](c); o.n+=fnCnt[k](c); });
     table(section(body,'By month of service','Most recent first.'),cols('Month'),Object.keys(bm).sort().reverse().filter(m=>bm[m].v>0.5).map(m=>({name:fmt.monthLong(m),...bm[m]})));
   }
