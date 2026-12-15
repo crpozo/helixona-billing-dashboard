@@ -63,6 +63,7 @@ server-side check (`aws/site/auth.py`, a port of the Assistant's `auth/password.
   set up the authenticator with a QR code) and "forgot your password" work here too;
 - **having an account is not enough**: only members of the groups in `ALLOWED_GROUPS` (`dashboard` by default) get
   a session. Anyone else is told their account is correct but has no access to the company overview;
+- **the Finance tab has its own group**: bank and QuickBooks figures are shown, and the QuickBooks file is sent, only to members of the groups in `FINANCE_GROUPS` (`finance` by default). Everyone else who may open the dashboard sees the other tabs
 - **the authenticator code is asked once per browser, not every time.** After one complete sign-in the dashboard
   remembers that browser and lets it in by itself: no code and no password. Each use renews it. It is forgotten
   after a year without opening the dashboard (`TRUST_DEVICE_DAYS`, 365 by default), when the person presses "Sign out", and as

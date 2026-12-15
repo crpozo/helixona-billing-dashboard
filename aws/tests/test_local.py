@@ -19,7 +19,7 @@ os.environ.update(DATA_BUCKET=BUCKET, WORK_DIR=os.path.join(TMP, "work"), SCRIPT
                   SES_FROM="reports@example.com", SES_REGION="us-west-2", ALERT_TO="", LOCK_WAIT_SECONDS="0",
                   HELIXONA_REPORT_TO="one@example.com, two@example.com", HELIXONA_DASHBOARD_URL="https://dashboard.example.com/",
                   SITE_URL="https://dashboard.example.com", AUTH_POOL_ID=fake_directory.POOL, AUTH_POOL_REGION="us-east-1", AUTH_CLIENT_ID=fake_directory.CLIENT,
-                  ALLOWED_GROUPS="dashboard", SESSION_TABLE="helixona-dashboard-sessions", SESSION_IDLE_SECONDS="900", SESSION_ABSOLUTE_SECONDS="28800",
+                  ALLOWED_GROUPS="dashboard", FINANCE_GROUPS="finance", SESSION_TABLE="helixona-dashboard-sessions", SESSION_IDLE_SECONDS="900", SESSION_ABSOLUTE_SECONDS="28800",
                   SESSION_RECHECK_SECONDS="600", SIGN_IN_SECRET_ID="helixona-dashboard/sign-in", SESSION_TRUST_DAYS="0",
                   CONNECT_PREFIX="helixona-dashboard/connect-", PIPELINE_FUNCTION="helixona-dashboard-pipeline")
 for k in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "S3_ENDPOINT_URL", "DYNAMODB_ENDPOINT_URL", "COGNITO_ENDPOINT_URL", "SECRETS_ENDPOINT_URL", "CHECKS_FEED_URL", "INSECURE_COOKIES"): os.environ.pop(k, None)
@@ -36,6 +36,10 @@ def load(name, path):
 
 def body(resp, gz=False):
     raw = base64.b64decode(resp["body"]); return gzip.decompress(raw) if gz else raw
+
+
+def raw(resp):
+    b = body(resp); return b if isinstance(b, bytes) else str(b).encode()
 
 
 def js(text, var):
@@ -472,6 +476,13 @@ class SiteTests(Base):
         key = json.loads(body(self.get("/api/upload-url", {"name": "..%2F..%2Fsite%2Fdata.xlsx"})))["key"]
         self.assertRegex(key, r"^inbox/\d{8}T\d{6}_data\.xlsx$")
 
+    def test_the_finance_tab_is_for_its_own_group(self):
+        self.assertFalse(json.loads(body(self.get("/api/auth/session")))["finance"])
+        self.assertIn(b"FINANCE_HIDDEN", raw(self.get("/finance.js")))                       # the QuickBooks figures are not sent at all
+        self.cookie = None; self.directory.users["karina@example.com"]["groups"].append("finance"); self.sign_in()
+        self.assertTrue(json.loads(body(self.get("/api/auth/session")))["finance"])
+        self.assertNotIn(b"FINANCE_HIDDEN", raw(self.get("/finance.js")))
+
     def test_status_and_plain_events(self):
         self.assertIsNone(json.loads(body(self.get("/api/status")))["refreshedAt"])
         session = json.loads(body(self.get("/api/auth/session")))
@@ -804,14 +815,14 @@ class PipelineTests(Base):
         self.assertGreater(asked.count("claims"), 1)                           # the period was asked for in pieces
         self.pipe.handler({"mode": "ecw-report", "report": "visits_daily"})
         names = self.keys("inbox/")
-        self.assertEqual(len(names), 2); self.assertTrue(any(n.endswith("ecw_visits_daily_2026-01-01..2026-12-09.csv") for n in names))
+        self.assertEqual(len(names), 2); self.assertTrue(any(n.endswith("ecw_visits_daily_2026-07-01..2026-12-09.csv") for n in names))
         out = self.pipe.handler(self.upload_event())["refresh"]
         self.assertEqual(out["messages"], [])
         self.assertEqual(set(out["changed"]), {"data", "claims", "visits_daily"})
         D = js(self.read("site/data.js"), "window.BILLING_DATA")
         self.assertEqual(D["claimCount"], want["claims"])
         self.assertEqual(set(D["patientsByPayer"]), {str(i) for i in range(len(D["dims"]["payer"]))})      # counted per payer, not per week
-        self.assertEqual((D["visits"]["daily"]["from"], D["visits"]["daily"]["to"]), ("2026-01-01", "2026-12-09"))      # the period comes from the file's name
+        self.assertEqual((D["visits"]["daily"]["from"], D["visits"]["daily"]["to"]), ("2026-11-20", "2026-12-09"))      # from the first appointment to the last day in the file's name
         self.assertEqual(sum(v[0] for d in D["visits"]["daily"]["days"].values() for v in d.values()), days["attended"])
         self.assertGreater(D["visits"]["daily"]["active"]["count"], 0)       # individuals seen in the last 90 days of the report
         # the reports as received are offered to signed-in users, as files Excel opens (commas, not tabs)

@@ -372,7 +372,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   </div>
 </div>
 <div class="wrap">
-  <section class="filters" aria-label="Filters" data-tab="billing appointments finance journey">
+  <section class="filters" aria-label="Filters" data-tab="billing appointments finance journey marketing">
     <label>Period <div class="ms period" id="fPeriod"></div></label>
     <label>Payer <div class="ms" id="fPayer"></div></label>
     <label>Provider <div class="ms" id="fProvider"></div></label>
@@ -470,7 +470,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   <section class="card section" id="mktSection" data-basis="none" data-tab="marketing">
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Marketing</div><h2>Inquiries</h2><p class="hint" id="mktHint">How many people asked about becoming a patient and where each one stands, month by month.</p></div>
-      <div class="legend ctl-row"><label style="display:flex;gap:8px;align-items:center;font-size:13px" id="mktPeriodWrap" hidden>Inquiries received <select id="mktPeriod" aria-label="Period of the inquiries"></select></label><span class="pill todo" id="mktPill">Not connected yet</span></div>
+      <div class="legend ctl-row"><span class="pill todo" id="mktPill">Not connected yet</span></div>
     </div>
     <div id="mktMonths" style="margin-top:12px"></div>
     <div class="todo-note" id="mktNote"><strong>No data is loaded for this tab yet.</strong> It fills in from the admissions tracker (the workbook the patient advisor keeps): inquiries by month, where each one stands, how they heard about Helixona and the steps up to the first appointment. Only counts are shown, never names. <a class="private-only" href="connections" hidden>Connect the tracker in SharePoint</a></div>
@@ -624,7 +624,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   <section class="card section" id="agingSection" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Accounts receivable</div><h2>Outstanding balances by age (eCW aging report)</h2><p class="hint" id="agingHint"></p></div>
-      <div class="legend"><span class="pill" id="agingScope">Whole practice · not affected by the filters above</span></div>
+      <div class="legend"><span class="pill" id="agingScope"></span></div>
     </div>
     <div class="grid kpis" id="agingKpis" style="margin:18px 0 0"></div>
     <hr class="sep">
@@ -638,6 +638,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
         <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">Who owes it</h3>
         <p class="hint">Patient accounts grouped by the size of their balance. No names are shown.</p>
         <div id="agingBands"></div>
+        <div class="empty" id="agingBandsOff" hidden>The size of each account is only counted for the whole practice. Clear the payer, provider and service filters to see it.</div>
         <div class="note" id="agingConc"></div>
       </div>
     </div>
@@ -645,6 +646,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <h3 style="margin:0 0 4px;font-size:16px;font-weight:600" id="agingByTitle">By service</h3>
     <p class="hint" id="agingByHint">Top services by outstanding balance; the rest are folded into “Other”.</p>
     <div id="agingVisits"></div>
+    <div id="agingPayerWrap" hidden>
+      <h3 style="margin:22px 0 4px;font-size:16px;font-weight:600">By payer</h3>
+      <p class="hint">Top payers by outstanding balance, as eCW names them; the rest are folded into “Other”.</p>
+      <div id="agingPayers"></div>
+    </div>
     <div class="note" id="agingSub" hidden></div>
     <div class="note" id="agingNote"></div>
   </section>
@@ -652,7 +658,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   <section class="card section" id="visitsSection" data-tab="appointments" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Schedule</div><h2>Visits and note locking (eCW visit counts)</h2><p class="hint" id="visitsHint"></p></div>
-      <div class="legend"><span class="pill">Whole practice · not affected by the filters above</span></div>
+      <div class="legend"><span class="pill" id="visitsScope"></span></div>
     </div>
     <div class="grid kpis" id="visitsKpis" style="margin:18px 0 0"></div>
     <hr class="sep">
@@ -674,7 +680,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   <section class="card section" id="denialsSection" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Denials</div><h2>Claim denials by payer (eCW denial report)</h2><p class="hint" id="denialsHint"></p></div>
-      <div class="legend"><span class="pill">Whole practice · not affected by the filters above</span></div>
+      <div class="legend"><span class="pill" id="denialsScope"></span></div>
     </div>
     <div class="grid kpis" id="denialsKpis" style="margin:18px 0 0"></div>
     <hr class="sep">
@@ -685,10 +691,15 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
         <div id="denialsPayer"></div>
       </div>
       <div>
-        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">By visit status</h3>
-        <p class="hint">Status of the visit the denied claim belongs to.</p>
+        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600" id="denialsSecondTitle">By visit status</h3>
+        <p class="hint" id="denialsSecondHint">Status of the visit the denied claim belongs to.</p>
         <div id="denialsStatus"></div>
       </div>
+    </div>
+    <div id="denialsMonthWrap" hidden>
+      <h3 style="margin:22px 0 4px;font-size:16px;font-weight:600">By month of service</h3>
+      <p class="hint">Denials recorded on the claims of each month, newest first.</p>
+      <div id="denialsMonth"></div>
     </div>
     <div class="note" id="denialsNote"></div>
   </section>
@@ -1258,7 +1269,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const srows=[...gs.entries()].map(([i,rs])=>({name:STATUS_LABELS[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
     renderModalities(rows);
     renderBank();
-    renderFunnel(rows); renderAppointments(rows); renderFinance(cashTile); renderJourney(rows); renderInquiries();
+    renderFunnel(rows); renderAppointments(rows); renderFinance(cashTile); renderJourney(rows); renderInquiries(); renderAging(); renderVisits(); renderDenials();
     table(el('statuses'), [{label:'Status code',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Contractual',num:1,render:r=>fmt.usd(r.t.contractual)},{label:'Write-offs',num:1,render:r=>fmt.usd(r.t.writeoff)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Net A/R change',num:1,render:r=>fmt.usd(r.t.arChange)}], srows);
   }
 
@@ -1674,97 +1685,132 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     el('agingSection').hidden=false;
     const S = {s1:css('--s1')};
     const mi = Object.fromEntries(A.measures.map((m,i)=>[m,i]));
-    const T = A.total, total = T[mi.balance];
+    // the snapshot by payer x provider x service, when the report was downloaded that way: it then follows those three filters
+    const pS=selNames('payer'), prS=selNames('provider'), vS=selNames('visit'); const C=A.cells; const filtered=!!(C&&(pS||prS||vS));
+    const zero=()=>new Array(A.measures.length).fill(0); const addTo=(o,k,c)=>{ const v=o[k]=o[k]||zero(); for(let i=0;i<v.length;i++) v[i]+=c[3+i]; };
+    let T=A.total, byV=A.byVisit, byP=A.byPayer;
+    if(C){ T=zero(); byV={}; byP={}; C.forEach(c=>{ if(pS&&!pS.has(c[0])||prS&&!prS.has(c[1])||vS&&!vS.has(c[2])) return; for(let i=0;i<T.length;i++) T[i]+=c[3+i]; addTo(byV,c[2]||'Not recorded',c); addTo(byP,c[0]||'Not recorded',c); }); if(!filtered) T=A.total; }
+    const r=activeRange();
+    scopeNote('agingScope',C?'payer, provider and service':'none (whole practice)',[[!!r,'period (these are the balances open on '+A.asOf+', whatever the date of service; “Open balance by age” above follows the period)'],[!C&&!!(pS||prS||vS),'payer, provider and service (this export is not split that way)']]);
+    const total = T[mi.balance];
     const b = i => T[mi['b'+i]];
     const over90 = b(3)+b(4)+b(5)+b(6), over180 = b(6);
-    el('agingHint').textContent = `eCW report 31.01 · run ${A.asOf} · all balances, all payer types · ${fmt.int(T[mi.claims])} claims with a balance.`;
+    el('agingHint').textContent = `eCW report 31.01 · run ${A.asOf} · all balances, all payer types · ${fmt.int(T[mi.claims])} claims with a balance${filtered?' in this selection':''}.`;
     const kp=[
-      {l:'Total outstanding (A/R)', v:fmt.usd(total), d:`${fmt.int(T[mi.claims])} claims · ${fmt.usd(T[mi.claimAmount])} originally charged`},
-      {l:'Older than 90 days', v:fmt.usd(over90), d:`${fmt.pct(over90/total)} of outstanding`},
-      {l:'Older than 180 days', v:fmt.usd(over180), d:`${fmt.pct(over180/total)} of outstanding`},
-      {l:'Patient accounts with a balance', v:fmt.int(A.patients.withBalance), d:`${A.patients.withCredit} accounts hold credits (${fmt.usd(A.patients.creditTotal)})`},
+      {l:'Total outstanding (A/R)', v:fmt.usd(total), d:`${fmt.int(T[mi.claims])} claims · ${fmt.usd(T[mi.claimAmount])} originally charged`+(filtered?` · ${fmt.pct(A.total[mi.balance]?total/A.total[mi.balance]:NaN)} of the practice`:'')},
+      {l:'Older than 90 days', v:fmt.usd(over90), d:`${fmt.pct(total?over90/total:NaN)} of outstanding`},
+      {l:'Older than 180 days', v:fmt.usd(over180), d:`${fmt.pct(total?over180/total:NaN)} of outstanding`},
+      filtered?{l:'Patient accounts with a balance', v:'—', d:'counted for the whole practice only'}:{l:'Patient accounts with a balance', v:fmt.int(A.patients.withBalance), d:`${A.patients.withCredit} accounts hold credits (${fmt.usd(A.patients.creditTotal)})`},
     ];
-    el('agingKpis').innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); el('agingKpis').append(t); });
+    el('agingKpis').innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d}),h('div',{class:'src',text:'Source: eCW report 31.01 (aging)'})); el('agingKpis').append(t); });
     const vals=[0,1,2,3,4,5,6].map(b); const mx=vals.indexOf(Math.max(...vals));
     const labels=A.buckets.map(x=>x.replace(' Days','').replace('> 180','Over 180').replace(/ - /g,'–')+' days');
-    columnChart(el('agingChart'), labels, [{name:'Outstanding',values:vals,color:S.s1}], {label:'Outstanding balance by age bucket',height:280,maxLabels:7,title:ci=>labels[ci],extra:ci=>[['Share of outstanding',fmt.pct(vals[ci]/total)]],directLabel:{ci:mx,si:0,text:fmt.usdc(vals[mx])}});
-    // bands
-    const bands=A.patients.bands; const maxBand=Math.max(...bands.map(x=>x.balance));
-    table(el('agingBands'), [
-      {label:'Balance per account',key:'band'},{label:'Accounts',num:1,render:r=>fmt.int(r.patients)},{label:'',render:r=>inlineBar(r.balance,maxBand)},{label:'Outstanding',num:1,render:r=>fmt.usd(r.balance)},{label:'Share',num:1,render:r=>fmt.pct(r.balance/total)}
-    ], [...bands, {band:'Total',patients:A.patients.withBalance,balance:bands.reduce((a,x)=>a+x.balance,0),_class:'total'}]);
-    el('agingBands').querySelectorAll('td:nth-child(3)').forEach(td=>td.classList.add('bar-cell'));
-    el('agingConc').innerHTML = `The <strong>10 largest</strong> accounts hold <strong>${fmt.pct(A.patients.top10Share)}</strong> of everything outstanding; the largest 25 hold ${fmt.pct(A.patients.top25Share)} and the largest 50 hold ${fmt.pct(A.patients.top50Share)}. Working those accounts first moves the total fastest.`;
-    // by service (visit-type layout of the report) or by payer (payer layout)
-    const byPayer = !A.byVisit && A.byPayer;
-    if(byPayer){ el('agingByTitle').textContent='By payer'; el('agingByHint').textContent='Top payers by outstanding balance, as eCW names them; the rest are folded into “Other”.'; }
-    const vr = Object.entries(A.byVisit||A.byPayer||{}).map(([name,v])=>({name,v})).sort((a,b)=>b.v[mi.balance]-a.v[mi.balance]);
-    const topV=vr.slice(0,10), rest=vr.slice(10);
-    const sumV = list => { const o=new Array(A.measures.length).fill(0); list.forEach(r=>r.v.forEach((x,i)=>o[i]+=x)); return o; };
-    const rowsV=[...topV]; if(rest.length) rowsV.push({name:`Other (${rest.length} ${byPayer?'payers':'services'})`,v:sumV(rest),_class:'other'}); rowsV.push({name:'Total',v:T,_class:'total'});
-    const cols=[{label:byPayer?'Payer':'Service',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.v[mi.claims])}];
-    labels.forEach((lb,i)=>cols.push({label:lb.replace(' days',''),num:1,render:r=>fmt.usd(r.v[mi['b'+i]])}));
-    cols.push({label:'Outstanding',num:1,render:r=>fmt.usd(r.v[mi.balance])});
-    cols.push({label:'Over 90 d',num:1,render:r=>{ const o=(r.v[mi.b3]+r.v[mi.b4]+r.v[mi.b5]+r.v[mi.b6]); const sh=r.v[mi.balance]>0?o/r.v[mi.balance]:NaN; return h('span',{class:'pill '+(sh<0.4?'good':sh<0.6?'warn':'crit'),text:fmt.pct(sh)}); }});
-    table(el('agingVisits'), cols, rowsV);
+    columnChart(el('agingChart'), labels, [{name:'Outstanding',values:vals,color:S.s1}], {label:'Outstanding balance by age bucket',height:280,maxLabels:7,title:ci=>labels[ci],extra:ci=>[['Share of outstanding',fmt.pct(total?vals[ci]/total:NaN)]],directLabel:{ci:mx,si:0,text:fmt.usdc(vals[mx])}});
+    // bands: only for the whole practice (they need each account's balance, which is not published)
+    el('agingBands').hidden=filtered; el('agingConc').hidden=filtered; el('agingBandsOff').hidden=!filtered;
+    if(!filtered){ const bands=A.patients.bands; const maxBand=Math.max(...bands.map(x=>x.balance));
+      table(el('agingBands'), [
+        {label:'Balance per account',key:'band'},{label:'Accounts',num:1,render:r=>fmt.int(r.patients)},{label:'',render:r=>inlineBar(r.balance,maxBand)},{label:'Outstanding',num:1,render:r=>fmt.usd(r.balance)},{label:'Share',num:1,render:r=>fmt.pct(r.balance/total)}
+      ], [...bands, {band:'Total',patients:A.patients.withBalance,balance:bands.reduce((a,x)=>a+x.balance,0),_class:'total'}]);
+      el('agingBands').querySelectorAll('td:nth-child(3)').forEach(td=>td.classList.add('bar-cell'));
+      el('agingConc').innerHTML = `The <strong>10 largest</strong> accounts hold <strong>${fmt.pct(A.patients.top10Share)}</strong> of everything outstanding; the largest 25 hold ${fmt.pct(A.patients.top25Share)} and the largest 50 hold ${fmt.pct(A.patients.top50Share)}. Working those accounts first moves the total fastest.`; }
+    // by service and by payer
+    const sumV = list => { const o=zero(); list.forEach(r=>r.v.forEach((x,i)=>o[i]+=x)); return o; };
+    const split=(node,obj,noun,nouns)=>{ const vr = Object.entries(obj||{}).map(([name,v])=>({name,v})).filter(r=>Math.abs(r.v[mi.balance])>0.005||r.v[mi.claims]).sort((a,b)=>b.v[mi.balance]-a.v[mi.balance]);
+      if(!vr.length){ node.innerHTML='<div class="empty">No open balance in this selection.</div>'; return; }
+      const topV=vr.slice(0,10), rest=vr.slice(10);
+      const rowsV=[...topV]; if(rest.length) rowsV.push({name:`Other (${rest.length} ${nouns})`,v:sumV(rest),_class:'other'}); rowsV.push({name:'Total',v:T,_class:'total'});
+      const cols=[{label:noun,key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.v[mi.claims])}];
+      labels.forEach((lb,i)=>cols.push({label:lb.replace(' days',''),num:1,render:r=>fmt.usd(r.v[mi['b'+i]])}));
+      cols.push({label:'Outstanding',num:1,render:r=>fmt.usd(r.v[mi.balance])});
+      cols.push({label:'Over 90 d',num:1,render:r=>{ const o=(r.v[mi.b3]+r.v[mi.b4]+r.v[mi.b5]+r.v[mi.b6]); const sh=r.v[mi.balance]>0?o/r.v[mi.balance]:NaN; return h('span',{class:'pill '+(sh<0.4?'good':sh<0.6?'warn':'crit'),text:fmt.pct(sh)}); }});
+      table(node, cols, rowsV); };
+    const onlyPayer = !byV && byP;
+    if(onlyPayer){ el('agingByTitle').textContent='By payer'; el('agingByHint').textContent='Top payers by outstanding balance, as eCW names them; the rest are folded into “Other”.'; }
+    split(el('agingVisits'), byV||byP, onlyPayer?'Payer':'Service', onlyPayer?'payers':'services');
+    el('agingPayerWrap').hidden=!(byV&&byP); if(byV&&byP) split(el('agingPayers'), byP, 'Payer', 'payers');
     const sub=[];
-    if(A.notSubmitted>0) sub.push(`<strong>${fmt.usd(A.notSubmitted)}</strong>${A.notSubmittedClaims?` (${fmt.int(A.notSubmittedClaims)} claims)`:''} of the outstanding balance is on <strong>claims that have not been submitted</strong> to the payer yet. That amount is already inside the age buckets above, it is not on top of them.`);
-    if(A.over180){ const o=A.over180.values, last=o[o.length-1]; sub.push(`Inside the over-180-days bucket, <strong>${fmt.usd(o.slice(0,3).reduce((a,x)=>a+x,0))}</strong> is 181–270 days old, <strong>${fmt.usd(o.slice(3,6).reduce((a,x)=>a+x,0))}</strong> is 271–360 days old and <strong>${fmt.usd(last)}</strong> is older than a year.`); }
+    if(!filtered&&A.notSubmitted>0) sub.push(`<strong>${fmt.usd(A.notSubmitted)}</strong>${A.notSubmittedClaims?` (${fmt.int(A.notSubmittedClaims)} claims)`:''} of the outstanding balance is on <strong>claims that have not been submitted</strong> to the payer yet. That amount is already inside the age buckets above, it is not on top of them.`);
+    if(!filtered&&A.over180){ const o=A.over180.values, last=o[o.length-1]; sub.push(`Inside the over-180-days bucket, <strong>${fmt.usd(o.slice(0,3).reduce((a,x)=>a+x,0))}</strong> is 181–270 days old, <strong>${fmt.usd(o.slice(3,6).reduce((a,x)=>a+x,0))}</strong> is 271–360 days old and <strong>${fmt.usd(last)}</strong> is older than a year.`); }
     el('agingSub').hidden=!sub.length; el('agingSub').innerHTML=sub.join(' ');
     el('agingNote').innerHTML = `<strong>Two different reports.</strong> The figures above come from the eCW aging report, which lists every open balance in the practice as of ${A.asOf}, aged by claim date. The “Open balance by age” chart higher up is computed from the claim-level export (service dates from July 2025 on, aged by date of service), so the two totals differ slightly. Use this section for the official A/R number; use the sections above to drill into payers and months.`;
   }
-  renderAging();
 
   // ---------- eCW visit counts 13.07 and claim denials 36.22 (static, whole practice) ----------
   const SRC={claims:'eCW report 361.05 (claims)',sched:'eCW report 13.07 (schedule)'};
-  const tiles=(node,kp)=>{ node.innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); const src=k.src||(/billed|claim|charge/i.test(k.l)?SRC.claims:SRC.sched); t.append(h('div',{class:'src',text:'Source: '+src})); node.append(t); }); };
+  // what the filters select, by name (the other reports name payers, providers and services as the claims do)
+  const selNames=k=>{ const x=F[k].get(); return x?new Set([...x].map(i=>D.dims[k][i])):null; };
+  const monthIn=r=>{ if(!r) return ()=>true; const a=iso(r[0]).slice(0,7), b=iso(r[1]).slice(0,7); return m=>m>=a&&m<=b; };
+  const wholeMonths=r=>{ if(!r) return true; const e=new Date(r[1].getFullYear(),r[1].getMonth()+1,0).getDate(); return r[0].getDate()===1&&(r[1].getDate()===e||r[1]>=DATA_END); };
+  // the pill of a section: which filters it follows, and which of the active ones cannot apply to its report
+  const scopeNote=(id,follows,ignored)=>{ const n=el(id); if(!n) return; const off=ignored.filter(x=>x[0]).map(x=>x[1]); n.textContent=off.length?'Not applied here: '+off.join(' · '):'Follows the filters: '+follows; n.className='pill'+(off.length?' warn':''); n.style.whiteSpace='normal'; };
+  const tiles=(node,kp)=>{ node.innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); const src=k.src||node.dataset.src||(/billed|claim|charge/i.test(k.l)?SRC.claims:SRC.sched); t.append(h('div',{class:'src',text:'Source: '+src})); node.append(t); }); };
   function renderVisits(){
     const V=D.visits; if(!V) return;
     el('visitsSection').hidden=false;
-    const mi=Object.fromEntries(V.measures.map((m,i)=>[m,i])); const T=V.total, n=T[mi.visits];
+    const mi=Object.fromEntries(V.measures.map((m,i)=>[m,i])); const DY=V.daily, cube=DY&&DY.cells;
+    const r=activeRange(), vS=selNames('visit'), pS=F.payer.get(), prS=F.provider.get();
+    let T=V.total, byS=V.byStatus, byT=V.byType, kinds=V.statusKind, pts=V.patients;
+    if(cube){ const from=r?iso(r[0]):'', to=r?iso(r[1]):'9999'; const z=()=>new Array(V.measures.length).fill(0); T=z(); byS={}; byT={}; kinds=Object.fromEntries(DY.statuses.map((x,i)=>[x,DY.statusKind[i]]));
+      cube.forEach(c=>{ if(c[0]<from||c[0]>to) return; const tn=DY.types[c[1]]; if(vS&&!vS.has(tn)) return; const sn=DY.statuses[c[2]], k=DY.statusKind[c[2]];
+        [T,byS[sn]=byS[sn]||z(),byT[tn]=byT[tn]||z()].forEach(v=>{ v[mi.visits]+=c[3]; v[mi.locked]+=c[4]; v[mi.unlocked]+=c[3]-c[4]; v[mi.followUp]+=c[5]; v[mi.markedDone]+=c[6]; if(k!=='kept') v[mi[k]]+=c[3]; }); });
+      const pk=periodKey(); pts=!vS&&pk&&DY.scheduled?DY.scheduled[pk]||0:null; }
+    scopeNote('visitsScope',cube?'period and service':'none (whole practice)',[[!!(pS||prS),'payer and provider (the schedule report carries neither)'],[!cube&&!!(r||vS),'period and service (this export has no dates)']]);
+    const n=T[mi.visits];
     const lost=T[mi.cancelled]+T[mi.noShow]+T[mi.rescheduled], kept=n-lost;
-    const st=Object.entries(V.byStatus).map(([name,v])=>({name,v,kind:V.statusKind[name]}));
+    const st=Object.entries(byS).map(([name,v])=>({name,v,kind:kinds[name]}));
     const doneOpen=st.filter(r=>r.name==='Check Out'||r.name==='IV Complete').reduce((a,r)=>a+r.v[mi.unlocked],0);
-    el('visitsHint').textContent=`eCW report 13.07 · received ${V.asOf} · one row per appointment, every status · ${fmt.int(n)} appointments for ${fmt.int(V.patients)} patients. The export carries no dates, so it cannot be split by week or month.`;
+    const who=pts==null?'':` for ${fmt.int(pts)} patients`;
+    el('visitsHint').textContent=cube?`eCW report 13.07 by appointment date · received ${V.asOf} · every status · ${rangeLabel()}: ${fmt.int(n)} appointments${who}.`:`eCW report 13.07 · received ${V.asOf} · one row per appointment, every status · ${fmt.int(n)} appointments${who}. The export carries no dates, so it cannot be split by week or month.`;
+    el('visitsKpis').dataset.src=SRC.sched;
     tiles(el('visitsKpis'),[
-      {l:'Appointments in the report', v:fmt.int(n), d:`${fmt.int(V.patients)} patients · ${fmt.int(kept)} not cancelled`},
-      {l:'Cancelled, no-show or rescheduled', v:fmt.int(lost), d:`${fmt.pct(lost/n)} of appointments · ${fmt.int(T[mi.cancelled])} cancelled, ${fmt.int(T[mi.noShow])} no-show, ${fmt.int(T[mi.rescheduled])} rescheduled`},
-      {l:'Notes locked', v:fmt.int(T[mi.locked]), d:`${fmt.pct(T[mi.locked]/kept)} of the appointments that were not cancelled`},
+      {l:cube?'Appointments on the schedule':'Appointments in the report', v:fmt.int(n), d:`${pts==null?'':fmt.int(pts)+' patients · '}${fmt.int(kept)} not cancelled`},
+      {l:'Cancelled, no-show or rescheduled', v:fmt.int(lost), d:`${fmt.pct(n?lost/n:NaN)} of appointments · ${fmt.int(T[mi.cancelled])} cancelled, ${fmt.int(T[mi.noShow])} no-show, ${fmt.int(T[mi.rescheduled])} rescheduled`},
+      {l:'Notes locked', v:fmt.int(T[mi.locked]), d:`${fmt.pct(kept?T[mi.locked]/kept:NaN)} of the appointments that were not cancelled`},
       {l:'Checked out, note not locked', v:fmt.int(doneOpen), d:'Check Out or IV Complete visits still open: cannot be billed yet'},
     ]);
+    if(!n){ el('visitsStatus').innerHTML=el('visitsType').innerHTML='<div class="empty">No appointments in this selection.</div>'; el('visitsNote').innerHTML=''; return; }
     const maxS=Math.max(...st.map(r=>r.v[mi.visits]));
     const lockPill=r=>{ if(r.kind&&r.kind!=='kept') return h('span',{class:'pill',text:'—'}); const sh=r.v[mi.visits]?r.v[mi.locked]/r.v[mi.visits]:NaN; return h('span',{class:'pill '+(sh>=0.9?'good':sh>=0.5?'warn':'crit'),text:fmt.pct(sh)}); };
     table(el('visitsStatus'),[{label:'Visit status',key:'name'},{label:'Visits',num:1,render:r=>fmt.int(r.v[mi.visits])},{label:'',render:r=>inlineBar(r.v[mi.visits],maxS)},{label:'Locked',num:1,render:r=>fmt.int(r.v[mi.locked])},{label:'Not locked',num:1,render:r=>fmt.int(r.v[mi.unlocked])},{label:'Locked %',num:1,render:lockPill}],
       [...st.sort((a,b)=>b.v[mi.visits]-a.v[mi.visits]),{name:'Total',v:T,kind:'kept',_class:'total'}]);
     el('visitsStatus').querySelectorAll('td:nth-child(3)').forEach(td=>td.classList.add('bar-cell'));
-    const ty=Object.entries(V.byType).map(([name,v])=>({name,v})).sort((a,b)=>b.v[mi.visits]-a.v[mi.visits]);
+    const ty=Object.entries(byT).map(([name,v])=>({name,v})).sort((a,b)=>b.v[mi.visits]-a.v[mi.visits]);
     const top=ty.slice(0,12), rest=ty.slice(12); const sumV=l=>{ const o=new Array(V.measures.length).fill(0); l.forEach(r=>r.v.forEach((x,i)=>o[i]+=x)); return o; };
     const rowsT=[...top]; if(rest.length) rowsT.push({name:`Other (${rest.length} visit types)`,v:sumV(rest),_class:'other'}); rowsT.push({name:'Total',v:T,_class:'total'});
     const gone=r=>r.v[mi.cancelled]+r.v[mi.noShow]+r.v[mi.rescheduled];
     table(el('visitsType'),[{label:'Visit type',key:'name'},{label:'Visits',num:1,render:r=>fmt.int(r.v[mi.visits])},{label:'Missed',num:1,render:r=>fmt.int(gone(r))},{label:'Locked',num:1,render:r=>fmt.int(r.v[mi.locked])},{label:'Not locked',num:1,render:r=>fmt.int(r.v[mi.unlocked]-gone(r))}],rowsT);
     el('visitsNote').innerHTML=`<strong>How to read it.</strong> This report counts every appointment on the schedule, including cancellations and visits with no charge, so its total is not comparable with the claim counts in the sections above. “Not locked” by visit type leaves out cancelled, no-show and rescheduled appointments. ${fmt.int(T[mi.followUp])} appointments are flagged by eCW as requiring follow-up and ${fmt.int(T[mi.markedDone])} are marked done.`;
   }
-  renderVisits();
   function renderDenials(){
     const N=D.denials; if(!N) return;
-    el('denialsSection').hidden=false;
-    const T=N.total, n=T[1]; const py=Object.entries(N.byPayer).map(([name,v])=>({name,v})).sort((a,b)=>b.v[1]-a.v[1]);
-    const stt=Object.entries(N.byStatus).map(([name,v])=>({name,v})).sort((a,b)=>b.v[1]-a.v[1]);
-    el('denialsHint').textContent=`eCW report 36.22 · received ${N.asOf} · ${fmt.int(n)} denials on ${fmt.int(T[2])} patients, ${py.length} payers.`;
+    el('denialsSection').hidden=false; el('denialsKpis').dataset.src='eCW report 36.22 (denials)';
+    const C=N.cells; const r=activeRange(), pS=selNames('payer'), vS=selNames('visit'), prS=F.provider.get(); const filtered=!!(C&&(r||pS||vS));
+    let T=N.total, byP=N.byPayer, byV=N.byVisit||null, byM=N.byMonth||null;
+    if(filtered){ const inM=monthIn(r); T=[0,0,NaN]; byP={}; byV={}; byM={}; const add=(o,k,c)=>{ const v=o[k]=o[k]||[0,0,NaN]; v[0]+=c[3]; v[1]+=c[4]; };
+      C.forEach(c=>{ if(!inM(c[0])||pS&&!pS.has(c[1])||vS&&!vS.has(c[2])) return; T[0]+=c[3]; T[1]+=c[4]; add(byP,c[1],c); add(byV,c[2],c); add(byM,c[0],c); }); }
+    scopeNote('denialsScope',C?'period (by month), payer and service':'none (whole practice)',[[!!prS,'provider (the denial report carries none)'],[!C&&!!(r||pS||vS),'period, payer and service (this export is not split that way)'],[!!C&&!!r&&!wholeMonths(r),'part of a month (denials are counted by whole month of service: every month the period touches is included)']]);
+    const n=T[1]; const py=Object.entries(byP).map(([name,v])=>({name,v})).sort((a,b)=>b.v[1]-a.v[1]);
+    const second=Object.entries(byV||N.byStatus).map(([name,v])=>({name,v})).sort((a,b)=>b.v[1]-a.v[1]);
+    el('denialsHint').textContent=`eCW report 36.22 · received ${N.asOf} · ${filtered?rangeLabel()+': ':''}${fmt.int(n)} denials${filtered?'':` on ${fmt.int(T[2])} patients`}, ${py.length} payers.`;
+    if(!n){ tiles(el('denialsKpis'),[{l:'Denials recorded',v:'0',d:'none recorded in eCW for this selection'}]); ['denialsPayer','denialsStatus','denialsMonth'].forEach(id=>el(id).innerHTML='<div class="empty">No denials recorded for this selection.</div>'); el('denialsNote').innerHTML='<strong>Zero does not mean there were none.</strong> The report only holds the denials posted in eCW; several payers do not appear in it at all.'; return; }
     tiles(el('denialsKpis'),[
-      {l:'Denials recorded', v:fmt.int(n), d:`${fmt.int(T[2])} patients · ${py.length} payers`},
-      {l:'Largest payer', v:fmt.pct(py[0].v[1]/n), d:`${py[0].name}: ${fmt.int(py[0].v[1])} denials, ${fmt.int(py[0].v[2])} patients`},
-      {l:'Denials per patient', v:(n/T[2]).toFixed(1), d:'Average across the patients with at least one denial'},
+      {l:'Denials recorded', v:fmt.int(n), d:filtered?`${fmt.pct(n/N.total[1])} of the ${fmt.int(N.total[1])} in the whole report · ${py.length} payer${py.length===1?'':'s'}`:`${fmt.int(T[2])} patients · ${py.length} payers`},
+      {l:'Largest payer', v:fmt.pct(py[0].v[1]/n), d:`${py[0].name}: ${fmt.int(py[0].v[1])} denials`+(isFinite(py[0].v[2])?`, ${fmt.int(py[0].v[2])} patients`:'')},
+      filtered?{l:'Service with most denials', v:second.length?fmt.pct(second[0].v[1]/n):'—', d:second.length?`${second[0].name}: ${fmt.int(second[0].v[1])} denials`:''}:{l:'Denials per patient', v:(n/T[2]).toFixed(1), d:'Average across the patients with at least one denial'},
       {l:'Denial amount in the report', v:fmt.usd(T[0]), d:T[0]?'Sum of the amounts eCW lists':'eCW lists $0 on every line: only the counts are usable'},
     ]);
-    const mx=py[0].v[1];
-    const cols=lbl=>[{label:lbl,key:'name'},{label:'Denials',num:1,render:r=>fmt.int(r.v[1])},{label:'',render:r=>inlineBar(r.v[1],mx)},{label:'Patients',num:1,render:r=>isFinite(r.v[2])?fmt.int(r.v[2]):'—'},{label:'Share',num:1,render:r=>fmt.pct(r.v[1]/n)}];
+    const mx=py[0].v[1]; const showPat=!filtered;
+    const cols=lbl=>[{label:lbl,key:'name'},{label:'Denials',num:1,render:r=>fmt.int(r.v[1])},{label:'',render:r=>inlineBar(r.v[1],r._mx||mx)},...(showPat?[{label:'Patients',num:1,render:r=>isFinite(r.v[2])?fmt.int(r.v[2]):'—'}]:[]),{label:'Share',num:1,render:r=>fmt.pct(r.v[1]/n)}];
     table(el('denialsPayer'),cols('Payer'),[...py,{name:'Total',v:T,_class:'total'}]);
-    table(el('denialsStatus'),cols('Visit status'),[...stt,{name:'Total',v:[T[0],T[1],NaN],_class:'total'}]);
-    document.querySelectorAll('#denialsPayer td:nth-child(3), #denialsStatus td:nth-child(3)').forEach(td=>td.classList.add('bar-cell'));
-    el('denialsNote').innerHTML=`<strong>What this does and does not show.</strong> The report only includes the payers whose denials are posted in eCW (${py.map(r=>r.name).join(', ')}). Blue Shield, Cigna and United, which hold most of the outstanding balance, do not appear at all: either the report was run for these payers only or their denials are not being posted in eCW. It does not mean they have none. A patient can be counted under more than one visit status, so the patient column is not added up there.`;
+    el('denialsSecondTitle').textContent=byV?'By service':'By visit status'; el('denialsSecondHint').textContent=byV?'Service of the visit the denied claim belongs to. Top services; the rest are folded into “Other”.':'Status of the visit the denied claim belongs to.';
+    const m2=second.length?second[0].v[1]:1; const top=second.slice(0,12), rest=second.slice(12); const rows2=top.map(x=>({...x,_mx:m2})); if(rest.length) rows2.push({name:`Other (${rest.length} services)`,v:[rest.reduce((a,x)=>a+x.v[0],0),rest.reduce((a,x)=>a+x.v[1],0),NaN],_mx:m2,_class:'other'});
+    table(el('denialsStatus'),cols(byV?'Service':'Visit status'),[...rows2,{name:'Total',v:[T[0],T[1],NaN],_class:'total'}]);
+    el('denialsMonthWrap').hidden=!byM;
+    if(byM){ const ms=Object.entries(byM).map(([m,v])=>({name:fmt.monthLong(m),m,v})).sort((a,b)=>b.m.localeCompare(a.m)); const m3=Math.max(...ms.map(x=>x.v[1])); table(el('denialsMonth'),cols('Month'),[...ms.map(x=>({...x,_mx:m3})),{name:'Total',v:[T[0],T[1],NaN],_class:'total'}]); }
+    document.querySelectorAll('#denialsPayer td:nth-child(3), #denialsStatus td:nth-child(3), #denialsMonth td:nth-child(3)').forEach(td=>td.classList.add('bar-cell'));
+    el('denialsNote').innerHTML=`<strong>What this does and does not show.</strong> The report only includes the payers whose denials are posted in eCW (${py.map(r=>r.name).join(', ')}). Blue Shield, Cigna and United, which hold most of the outstanding balance, do not appear at all: either the report was run for these payers only or their denials are not being posted in eCW. It does not mean they have none. `+(N.cells?'eCW counts denials month by month: a claim denied again in a later month is counted in each of those months, so a total over several months can be higher than the number of claims denied. Patients are shown only for the whole report, because the same patient appears in several months, payers and services.':'A patient can be counted under more than one visit status, so the patient column is not added up there.');
   }
-  renderDenials();
 
 
   const ANALYSIS_EN = "> **Correction, Nov 18, 2026.** This briefing was written from the Nov 3 export. Its open-balance figures were computed by export row and are overstated by about 12%; claim counts were also by row. Billed and collected amounts are correct. Use the dashboard tiles for current figures.\n\n### The headline\nHelixona has billed **$10.17M** on the claims in this export (July 2025 through November 3, 2026) and eCW shows **$1.68M** collected on them. After removing the insurer discounts that were never collectible, the collection rate is **21%**. **$6.78M** of claim balances are still open, 72% of them older than 90 days. The bank tells the other half of the story: **$2.62M** of revenue was deposited between July 2025 and October 2026, of which $1.07M came from insurers by EFT, $828K as checks and $683K from patients by card and RepeatMD.\n\n### What is going well\n- **Volume is strong and steady.** Billed charges have stayed between $730K and $920K every month since March 2026; the clinical operation is not the problem.\n- **Some payers do pay.** CA Medicare Part B collects at **51%** and Blue Cross California at **47%**. Where the contract and the paperwork line up, the money comes in.\n- **Write-offs are contained.** $503K, or 5.1% of billed, has been formally given up so far.\n\n### What is worrying\n- **Collections are falling behind billing.** Only 17 cents of every billed dollar has arrived. The last two months show it clearly: $735K billed in September and $666K in October against $91K and $31K collected.\n- **The receivable is aging fast.** $4.74M (72%) is older than 90 days and $2.98M (45%) is older than 180 days. Insurance balances past 180 days are usually collected at a small fraction or lost to timely-filing limits.\n- **It is concentrated in one payer.** Blue Shield of California: $4.08M billed, **9.5%** collected, **$3.25M** open. That single payer is half of everything outstanding.\n- **The United family has effectively never paid.** United Health Care Of All States, United Healthcare and UMR together: $1.05M billed, $12K collected. For \"United Healthcare\" there is not a single payment or adjustment posted, which means those claims were never adjudicated.\n- **It is concentrated in one service.** Mito Boost: $4.87M billed, **$3.38M** outstanding. High-cost IV therapies billed to insurance are the core of the problem.\n- **It is concentrated in a few accounts.** Per the eCW aging report, 30 patient accounts with balances over $50,000 hold **59%** of the receivable.\n\n### Where the money is stuck\n- **Payers:** Blue Shield ($3.25M), Cigna ($667K), Blue Cross California ($652K), United Health Care Of All States ($490K), Anthem ($462K), United Healthcare ($284K), UMR ($242K).\n- **Services:** Mito Boost ($3.38M), Foundational Flow 25 ($740K), IV Vitamin C 75g ($203K), Foundational Flow 5 ($170K), Mini Mito Boost ($164K).\n- **Age:** $2.98M over 180 days, $1.21M at 121\u2013180 days, $557K at 91\u2013120 days.\n- **Status codes:** $2.08M of open balance sits under code INA, $1.12M under EPD and $846K under 72CL. These codes must be decoded with billing before anyone can say whether the claims are denied, pending or never adjudicated.\n- **Unbilled claims:** see the Unbilled claims figure at the top of the dashboard. An earlier version of this note counted export rows and overstated it.\n\n### Five actions, ranked by dollar impact\n1. **Open a Blue Shield file this week.** Pull denial and remittance detail for Mito Boost claims and find out whether they are denied for medical necessity, missing authorization, or simply unadjudicated. This is the single largest lever: $3.25M.\n2. **Call United with three claim numbers.** $1.05M billed and nothing adjudicated. In ten minutes you will know whether the claims are on file, rejected at the clearinghouse, or routed to the wrong payer ID.\n3. **Work the 30 accounts over $50,000 first.** They are $3.3M of the official $5.56M aging. Assign each an owner and a next action (the collections worklist has them ranked).\n4. **Triage everything older than 180 days.** Appeal what is still within the payer's window; write off or provision the rest so the receivable number becomes real.\n5. **Change the front end for IV therapies.** Verify benefits and obtain prior authorization before the infusion, and move payers with a track record below 10% (United, UMR, AARP, ILWU) to self-pay or package pricing.\n\n### What the bank statements add\n- **Only two insurers pay electronically.** Anthem / Blue Cross CA ($754K by EFT) and Medicare ($319K). For both, eCW postings match the bank within a few percent, so posting is working for them.\n- **Blue Shield, Cigna, United and the rest pay by check.** eCW shows $555K posted from check-paying insurers; the bank has $828K in check deposits whose payer the statement does not show. Billing needs to tell us which checks were Blue Shield and whether every one is posted.\n- **Patients pay far more than the claims show.** $683K arrived by card and RepeatMD against $47K of patient payments on claims. Memberships, packages and cash-pay services never become claims, so the claim reports understate the practice's real revenue by about a third.\n- **Cash is flat while billing grows.** Revenue deposits have run $150K\u2013$260K a month since December 2025 (July 2026 was the exception at $386K), while billed charges climbed to $730K\u2013$920K a month.\n\n### Caveats about the data\n- \"Billed\" is the full fee schedule. A large share was never collectible, so the realistic shortfall is smaller than $6.6M but cannot be sized until the denial detail is in.\n- The bank figures are deposits by the date they arrived; the eCW figures are by date of service with payments to date. They are not expected to match month by month.\n- The claim-level figures are aged by date of service; the eCW aging report (run October 21, $5.56M) is aged by claim date. Use the aging report as the official A/R number.\n- This is billing data only. It does not include direct-pay income outside eCW, costs, or program memberships, so it is not a profit statement.\n- The meaning of the eCW claim status codes has not been confirmed with the billing team.";
@@ -1814,14 +1860,17 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   // =====================================================================================================
   const TABS=[['billing','Billing'],['appointments','Appointments'],['finance','Finance'],['marketing','Marketing / Inquiries'],['journey','New patients & 9-month program']];
   let activeTab='billing';
+  // Finance (bank and QuickBooks figures) is shown only once the private site says this person belongs to its group
+  let financeOK=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  window.allowFinance=()=>{ financeOK=true; const b=document.querySelector('#tabs button[data-t="finance"]'); if(b) b.hidden=false; if(decodeURIComponent(location.hash.slice(1))==='finance') showTab('finance',{keepHash:true,noScroll:true}); };
   function showTab(t, opts={}){
-    if(!TABS.some(x=>x[0]===t)) t='billing'; activeTab=t;
+    if(!TABS.some(x=>x[0]===t)||(t==='finance'&&!financeOK)) t='billing'; activeTab=t;
     document.querySelectorAll('[data-tab]').forEach(n=>n.classList.toggle('tab-off', !n.dataset.tab.split(' ').includes(t)));
     document.querySelectorAll('#tabs button').forEach(b=>{ const on=b.dataset.t===t; b.classList.toggle('on',on); b.setAttribute('aria-selected',String(on)); });
     if(!opts.keepHash){ try{ history.replaceState(null,'','#'+t); }catch(e){} }
     if(!opts.noScroll) scrollTo({top:0});
   }
-  (function(){ const nav=el('tabs'); TABS.forEach(([k,n])=>{ const b=h('button',{type:'button',role:'tab','data-t':k,text:n}); b.onclick=()=>showTab(k); nav.append(b); });
+  (function(){ const nav=el('tabs'); TABS.forEach(([k,n])=>{ const b=h('button',{type:'button',role:'tab','data-t':k,text:n}); if(k==='finance') b.hidden=!financeOK; b.onclick=()=>showTab(k); nav.append(b); });
     // A link or address that points at a section opens the tab that holds it.
     const go=()=>{ const id=decodeURIComponent(location.hash.slice(1)); if(!id) return showTab('billing',{keepHash:true,noScroll:true}); if(TABS.some(x=>x[0]===id)) return showTab(id,{keepHash:true,noScroll:true});
       const node=document.getElementById(id); if(!node) return showTab('billing',{keepHash:true,noScroll:true}); const holder=node.closest('[data-tab]'); showTab(holder?holder.dataset.tab.split(' ')[0]:activeTab,{keepHash:true,noScroll:true});
@@ -2006,8 +2055,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   function periodsOf(months, gran){ const g=new Map(); months.forEach((m,i)=>{ const [y,mo]=m.split('-').map(Number); const key=gran==='month'?m:gran==='quarter'?`${y}-Q${Math.floor((mo-1)/3)+1}`:String(y); if(!g.has(key)) g.set(key,[]); g.get(key).push(i); });
     const need=gran==='month'?1:gran==='quarter'?3:12; return [...g.entries()].map(([key,idx])=>({key,idx,partial:idx.length<need,label:gran==='month'?fmt.month(key):gran==='quarter'?key.split('-')[1]+' '+key.split('-')[0]:key})); }
   const shiftIdx=(months,idx,by)=>{ const map=Object.fromEntries(months.map((m,i)=>[m,i])); const out=idx.map(i=>{ const [y,mo]=months[i].split('-').map(Number); const d=new Date(y,mo-1-by,1); return map[d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')]; }); return out.every(x=>x!=null)?out:null; };
-  function plTable(node, model, gran, mode){
-    node.innerHTML=''; const ps=periodsOf(model.months,gran); const step=gran==='month'?1:gran==='quarter'?3:12; const wrap=h('div',{class:'table-wrap'}); const t=h('table'); const thead=h('thead'); const hr=h('tr'); hr.append(h('th',{text:''}));
+  function plTable(node, model, gran, mode, keep){
+    node.innerHTML=''; let ps=periodsOf(model.months,gran); if(keep){ const all=ps; ps=ps.filter(p=>p.idx.some(i=>keep(model.months[i]))); if(!ps.length){ node.innerHTML='<div class="empty">No months of the selected period in this data ('+fmt.monthLong(model.months[0])+' to '+fmt.monthLong(model.months[model.months.length-1])+').</div>'; return all; } } const step=gran==='month'?1:gran==='quarter'?3:12; const wrap=h('div',{class:'table-wrap'}); const t=h('table'); const thead=h('thead'); const hr=h('tr'); hr.append(h('th',{text:''}));
     ps.forEach(p=>hr.append(h('th',{class:'n',text:p.label+(p.partial?' *':'')}))); thead.append(hr); t.append(thead); const tb=h('tbody'); const sumAt=model.stock?((vals,idx)=>vals[idx[idx.length-1]]||0):((vals,idx)=>idx.reduce((a,i)=>a+(vals[i]||0),0));
     model.lines.forEach(L=>{ const tr=h('tr',{class:L.head?'pl-head':L.total?'pl-total':''}); tr.append(h('td',{class:L.depth?'pl-d'+L.depth:'',text:L.name}));
       ps.forEach(p=>{ const td=h('td',{class:'n'}); if(!L.head){ const v=sumAt(L.values,p.idx);
@@ -2029,19 +2078,19 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     kf.push({l:'Money out',v:inR.length?fmt.usd(out):'—',d:inR.length?`every payment and withdrawal on the statement · ${span}`:none,metric:false},
             {l:'Net for the period',v:inR.length?fmt.usd(inc-out):'—',d:inR.length?`${fmt.usd(inc)} in, ${fmt.usd(out)} out · ${span}`:none,metric:false});
     kpiTiles(el('kpisFin'),kf);
-    const ps=plTable(el('finTable'),mdl,finGran,finMode);
-    el('finHint').textContent=`From the ${D.bank.account} statements, ${fmt.monthLong(mdl.months[0])} to ${fmt.monthLong(mdl.months[mdl.months.length-1])}. Income is every deposit except transfers between Helixona accounts and loans. Choose month, quarter or year, and switch to “vs. previous” or “vs. last year” to see the change.`+(ps.some(p=>p.partial)?' * = period not complete in the data.':'');
+    const keepM=monthIn(r); const ps=plTable(el('finTable'),mdl,finGran,finMode,keepM);
+    el('finHint').textContent=`From the ${D.bank.account} statements, ${fmt.monthLong(mdl.months[0])} to ${fmt.monthLong(mdl.months[mdl.months.length-1])}. Income is every deposit except transfers between Helixona accounts and loans. Choose month, quarter or year, and switch to “vs. previous” or “vs. last year” to see the change. The columns follow the Period filter; payer, provider and service do not apply to bank and QuickBooks figures.`+(ps.some(p=>p.partial)?' * = period not complete in the data.':'');
     // year to date against the same months of last year
     const y=+mdl.months[mdl.months.length-1].slice(0,4); const cur=mdl.months.map((m,i)=>m.startsWith(y+'-')?i:-1).filter(i=>i>=0); const pair=cur.map(i=>[i,mdl.months.indexOf((y-1)+m5(mdl.months[i]))]).filter(p=>p[1]>=0);
     const S=(vals,ix)=>ix.reduce((a,i)=>a+vals[i],0); const mlab=ix=>ix.length?(fmt.monthLong(mdl.months[ix[0]]).split(' ')[0].slice(0,3)+(ix.length>1?' to '+fmt.monthLong(mdl.months[ix[ix.length-1]]).split(' ')[0].slice(0,3):'')):'';
     const net=mdl.income.map((v,i)=>v-mdl.out[i]); const rowsY=[['Total income',mdl.income,false],['Money out',mdl.out,true],['Net',net,false]].map(([name,vals,cost])=>{ const a=S(vals,cur), b=S(vals,pair.map(p=>p[0])), c=S(vals,pair.map(p=>p[1])); return {name,a,b,c,cost,_class:name==='Net'?'total':''}; });
     const chg=r2=>{ if(!pair.length||Math.abs(r2.c)<0.5) return '–'; const d=(r2.b-r2.c)/Math.abs(r2.c); const good=r2.cost?d<0:d>0; return h('span',{style:'color:var(--'+(good?'ok':'bad')+')',text:(d>0?'+':'−')+fmt.pct(Math.abs(d))}); };
-    table(el('ytdTable'),[{label:'',key:'name'},{label:`${y} to date (${mlab(cur)})`,num:1,render:r2=>fmt.usd(r2.a)},...(pair.length?[{label:`${y}, ${mlab(pair.map(p=>p[0]))}`,num:1,render:r2=>fmt.usd(r2.b)},{label:`${y-1}, same months`,num:1,render:r2=>fmt.usd(r2.c)},{label:'Change',num:1,render:chg}]:[])],rowsY);
+    table(el('ytdTable'),[{label:'',key:'name'},{label:`${mlab(cur).replace(' to ','–')} ${y} (year to date)`,num:1,render:r2=>fmt.usd(r2.a)},...(pair.length?[{label:`${mlab(pair.map(p=>p[0])).replace(' to ','–')} ${y}`,num:1,render:r2=>fmt.usd(r2.b)},{label:`${mlab(pair.map(p=>p[0])).replace(' to ','–')} ${y-1} (last year)`,num:1,render:r2=>fmt.usd(r2.c)},{label:`Change, ${y} vs. ${y-1}`,num:1,render:chg}]:[])],rowsY);
     const thin=pair.length&&S(mdl.income,pair.map(p=>p[1]))<0.25*S(mdl.income,pair.map(p=>p[0]));
     el('ytdHint').textContent=(pair.length?(pair.length<cur.length?`The statements start in ${fmt.monthLong(mdl.months[0])}, so only ${mlab(pair.map(p=>p[0]))} can be compared with last year.`:'Same months of both years.'):'There is no data for the same months of last year yet.')+(thin?' Those were the first months of the account, so the change says little yet.':'');
     el('finNote').innerHTML=`<strong>What “money out” is.</strong> It is the total of checks and debits on each monthly statement: payroll, suppliers and rent, but also loan payments and transfers to other accounts. The statement gives one total, not categories, so this is a cash result and not an accounting profit. Expenses by category and net profit or loss will come from QuickBooks in the section below.`+(D.bank.lastDate?` Bank data runs through ${fmtD(new Date(D.bank.lastDate+'T00:00:00'))}.`+(D.bank.statementEnd&&D.bank.lastDate>D.bank.statementEnd?' The days after the last statement come from the bank’s weekly deposit report: they count in Collections, and join this table when the month’s statement arrives.':''):'');
     // QuickBooks profit and loss, when its export has been loaded
-    if(Q&&Q.months&&Q.lines){ el('qbEmpty').hidden=true; el('qbPill').textContent=`QuickBooks · ${Q.basis||'Cash'} basis`; el('qbPill').className='pill'; plTable(el('qbTable'),Q,finGran,finMode);
+    if(Q&&Q.months&&Q.lines){ el('qbEmpty').hidden=true; el('qbPill').textContent=`QuickBooks · ${Q.basis||'Cash'} basis`; el('qbPill').className='pill'; plTable(el('qbTable'),Q,finGran,finMode,keepM);
       el('qbHint').textContent=`QuickBooks Profit and Loss, ${Q.basis||'cash'} basis, ${fmt.monthLong(Q.months[0])} to ${fmt.monthLong(Q.months[Q.months.length-1])}${Q.asOf?' · exported '+Q.asOf:''}. Uses the same Month / Quarter / Year and comparison switches as the table above.`; }
     else { el('qbEmpty').hidden=false; el('qbTable').innerHTML=''; }
     // year to date by account, when the export carries the accounts as one total and not month by month
@@ -2052,7 +2101,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     if(QN&&QN.length){ el('qbNotes').append(h('strong',{text:'Reading the books.'})); const ul=h('ul'); QN.forEach(([t,d])=>{ const li=h('li'); li.append(h('strong',{text:t+' '}),d); ul.append(li); }); el('qbNotes').append(ul); }
     const BS=Q&&Q.balanceSheet, AR=Q&&Q.arAging;
     el('qbBalanceSection').hidden=!BS; el('qbArSection').hidden=!AR;
-    if(BS){ plTable(el('qbBalanceTable'),BS,finGran,finMode);
+    if(BS){ plTable(el('qbBalanceTable'),BS,finGran,finMode,keepM);
       el('qbBalanceHint').textContent=`From the QuickBooks “Balance Sheet” report, ${BS.basis||'Cash'} basis, as read on ${BS.asOf}. Each column is the balance at the end of that month; a quarter or a year shows its last month. The same Month / Quarter / Year and comparison switches above apply.`; }
     if(AR){ const mx=Math.max(1,...AR.totals.map(Math.abs));
       table(el('qbArTable'),[{label:'How late',render:r=>h('strong',{text:r.k})},{label:'Amount owed',num:1,render:r=>fmt.usd(r.v)},{label:'Share',num:1,render:r=>r.total?'100%':fmt.pct(AR.total?r.v/AR.total:NaN)},{label:'',render:r=>r.total?'':inlineBar(Math.abs(r.v),mx)}],
@@ -2070,12 +2119,8 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   let mktBy='insurance';
   function renderInquiries(){
     if(!IQ) return;
-    const sel=el('mktPeriod'); const all=IQ.months;
-    if(!sel.options.length){ const years=[...new Set(all.map(m=>m.slice(0,4)))];
-      [['all','All dates'],['3','Last 3 months'],['6','Last 6 months'],['12','Last 12 months'],...years.map(y=>['y'+y,'Year '+y])].forEach(([v,t])=>sel.append(h('option',{value:v,text:t})));
-      sel.onchange=renderInquiries; el('mktPeriodWrap').hidden=!!IQ.summaryOnly; }
-    const p=sel.value||'all'; const full=p==='all';
-    const months=full?all:p[0]==='y'?all.filter(m=>m.startsWith(p.slice(1))):all.slice(-(+p));
+    const all=IQ.months; const rI=IQ.summaryOnly?null:activeRange(); const full=!rI;
+    const months=full?all:all.filter(monthIn(rI));
     const inP=new Set(full?[...all,'unknown','all']:months);
     const O=IQ.outcomes, sum=o=>Object.values(o||{}).reduce((a,b)=>a+b,0);
     const cells=k=>(IQ.cells[k]||[]).filter(c=>inP.has(c[0]));
@@ -2086,14 +2131,15 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const lost=(byOutcome['Rejected']||0)+(byOutcome['Abandoned']||0), open=total-appr-lost-(byOutcome['Paused- Pt Requested']||0);
     const share=n=>total?fmt.pct(n/total):'—';
     tiles(el('kpisMkt'),[
-      {l:'Inquiries',v:fmt.int(total),d:IQ.summaryOnly?'all rows in the tracker':full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:`${months.length} month${months.length===1?'':'s'}`},
+      {l:'Inquiries',v:fmt.int(total),d:IQ.summaryOnly?'all rows in the tracker':full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:months.length?`received ${fmt.month(months[0])}${months.length>1?' to '+fmt.month(months[months.length-1]):''}`:'no inquiries received in this period'},
       {l:'Approved',v:fmt.int(appr),d:`${share(appr)} of inquiries`},
       {l:'First appointment set',v:fmt.int(stepN('first_appt')),d:`${fmt.int(stepN('scheduled'))} with scheduling complete`},
       {l:'Inquiry to first appointment',v:med==null?'—':med+' days',d:med==null?'no first appointments in this period':T1?`median · middle half ${T1.p25}–${T1.p75} days`:`median of ${days.length} patients`},
       {l:'Rejected or abandoned',v:fmt.int(lost),d:`${fmt.int(byOutcome['Rejected']||0)} rejected · ${fmt.int(byOutcome['Abandoned']||0)} abandoned`},
       {l:'Paused or still open',v:fmt.int(total-appr-lost),d:`${fmt.int(byOutcome['Paused- Pt Requested']||0)} paused by the patient · ${fmt.int(Math.max(0,open))} in review`}]);
     el('mktPill').hidden=true; el('mktNote').hidden=true;
-    el('mktHint').textContent=`From the admissions tracker as of ${IQ.asOf}: ${fmt.int(IQ.inquiries)} inquiries in all. Only counts are shown here; names stay in the tracker.`;
+    el('mktHint').textContent=`From the admissions tracker as of ${IQ.asOf}: ${fmt.int(IQ.inquiries)} inquiries in all. Only counts are shown here; names stay in the tracker. `+(IQ.summaryOnly?'This copy holds totals only, so it cannot follow the Period filter.':'Follows the Period filter by the month the inquiry was received'+(rI&&!wholeMonths(rI)?' (every month the period touches)':'')+'; payer, provider and service do not apply to inquiries.');
+    el('kpisMkt').dataset.src='admissions tracker';
     // by month
     const mrows=months.slice().reverse().map(m=>({name:fmt.monthLong(m),o:IQ.byMonthOutcome[m]||{}}));
     if(full&&IQ.byMonthOutcome.unknown) mrows.push({name:IQ.summaryOnly?'Outside these months':'Date to check',o:IQ.byMonthOutcome.unknown,_class:'other'});
@@ -2127,7 +2173,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {label:'Rejected',num:1,render:r=>fmt.int(r.o['Rejected']||0)},{label:'Abandoned',num:1,render:r=>fmt.int(r.o['Abandoned']||0)},{label:'Paused or open',num:1,render:r=>fmt.int(other(r.o))},...(IQ.scheduledBy&&IQ.scheduledBy[mktBy]?[{label:'Scheduling complete',num:1,render:r=>fmt.int(IQ.scheduledBy[mktBy][r.k]||0)}]:[]),
       {label:'Approved %',num:1,render:r=>fmt.pct(r.n?(r.o['Approved']||0)/r.n:NaN)}],wrows);
     // first appointments by their own date (not limited by the period of the inquiry)
-    el('mktFirstSection').hidden=!Object.keys(IQ.firstApptByMonth).length; const fm=Object.keys(IQ.firstApptByMonth).sort().reverse(); const maxF=Math.max(1,...fm.map(m=>IQ.firstApptByMonth[m]));
+    el('mktFirstSection').hidden=!Object.keys(IQ.firstApptByMonth).length; const fm=Object.keys(IQ.firstApptByMonth).filter(full?()=>true:monthIn(rI)).sort().reverse(); const maxF=Math.max(1,...fm.map(m=>IQ.firstApptByMonth[m]));
     table(el('mktFirst'),[{label:'Month of the first appointment',render:r=>h('strong',{text:fmt.monthLong(r.m)+(r.m>IQ.asOf.slice(0,7)?' (ahead)':'')})},{label:'First appointments',num:1,render:r=>fmt.int(r.n)},
       {label:'Scheduling completed that month',num:1,render:r=>fmt.int(IQ.scheduledByMonth[r.m]||0)},{label:'',render:r=>inlineBar(r.n,maxF,'c')}],fm.map(m=>({m,n:IQ.firstApptByMonth[m]})));
     const q=IQ.quality, notes=[];
@@ -2142,13 +2188,14 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   // ---------- New patients and the 9-month program ----------
   const JOURNEY=[['New patient exam','New Patient'],['Diagnostics','Diagnostics'],['MEAD assessment','MEAD Assessment'],['New patient follow-up','New Patient 1 hour Follow Up'],['Baseline & Care Plan Review','Functional Initial Baseline']];
   function renderJourney(rows){
-    const V=D.visits, P=V&&V.byTypePatients; const na={na:1};
+    el('kpisJourney').dataset.src=SRC.sched;
+    const V=D.visits, J=V&&V.daily&&V.daily.journey, pk=periodKey(), rJ=activeRange(); const P=V&&(J&&pk?J[pk]||{}:V.byTypePatients); const na={na:1};
     if(P){ const st=JOURNEY.map(([step,vt])=>{ const p=P[vt]||[0,0,0]; return {name:step,vt,sched:p[0],done:p[1],missed:p[2],later:Math.max(0,p[0]-p[1]-p[2])}; });
       const dash=k=>({num:1,render:r=>r.na?'–':fmt.int(r[k])});
       table(el('journeyTable'),[{label:'Step',render:r=>h('strong',{text:r.name})},{label:'eCW visit type',render:r=>r.na?h('span',{class:'pill todo',text:'not recorded in eCW'}):r.vt},{label:'Patients on the schedule',...dash('sched')},{label:'Completed',...dash('done')},{label:'Missed',...dash('missed')},{label:'Not seen yet',...dash('later')},{label:'% completed',num:1,render:r=>r.na?'–':fmt.pct(r.sched?r.done/r.sched:NaN)}],
         [...st,{name:'Approved for the 9-month program',...na},{name:'Signed up for the 9-month program',...na},{name:'Acceptance rate (signed up ÷ approved)',...na}]);
-      tiles(el('kpisJourney'),[...(IQ?[{l:'Approved at admissions',v:fmt.int(IQ.outcomeTotal['Approved']||0),d:`of ${fmt.int(IQ.inquiries)} inquiries · admissions tracker, ${IQ.asOf}`}]:[]),{l:'New patients seen',v:fmt.int(st[0].done),d:`${fmt.int(st[0].sched)} on the schedule · ${fmt.int(st[0].missed)} missed`},{l:'Baseline & Care Plan Review',v:fmt.int(st[4].done),d:'patients who completed it (FPE in eCW)'},{l:'Approved for the program',v:'—',d:'not recorded in eCW yet'},{l:'Signed up · acceptance rate',v:'—',d:'needs the source of program sign-ups'}]);
-      el('journeyHint').textContent=`From the eCW schedule (report 13.07 of ${V.asOf}), all dates: the export carries no appointment date, so this table cannot be limited to a period yet. The eCW visit type behind each step is shown so the mapping can be corrected.`; }
+      tiles(el('kpisJourney'),[...(IQ?[{l:'Approved at admissions',src:'admissions tracker',v:fmt.int(IQ.outcomeTotal['Approved']||0),d:`of ${fmt.int(IQ.inquiries)} inquiries · admissions tracker, ${IQ.asOf}`}]:[]),{l:'New patients seen',v:fmt.int(st[0].done),d:`${fmt.int(st[0].sched)} on the schedule · ${fmt.int(st[0].missed)} missed`},{l:'Baseline & Care Plan Review',v:fmt.int(st[4].done),d:'patients who completed it (FPE in eCW)'},{l:'Approved for the program',v:'—',d:'not recorded in eCW yet'},{l:'Signed up · acceptance rate',v:'—',d:'needs the source of program sign-ups'}]);
+      el('journeyHint').textContent=`From the eCW schedule (report 13.07 of ${V.asOf}) · `+(J&&pk?`${rangeLabel()}: patients with that step on the schedule in the period. Follows the Period filter; payer, provider and service do not apply to these steps.`:J?'all dates: patients are counted once per whole week, month, quarter or year, so a custom range shows all dates here. Choose a whole period to limit it.':'all dates: this export carries no appointment date, so the table cannot be limited to a period.')+' The eCW visit type behind each step is shown so the mapping can be corrected.'; el('kpisJourney').dataset.src=SRC.sched; }
     else { el('journeyTable').innerHTML='<div class="empty">Load eCW report 13.07 (Visit Counts) to see this table.</div>'; el('kpisJourney').innerHTML=''; }
     const skip=new Set(['Cancelled','No-Show']); const idx=JOURNEY.map(([,vt])=>D.dims.visit.indexOf(vt)); const bm={};
     rows.forEach(c=>{ const j=idx.indexOf(c[K.visit]); if(j<0||skip.has(D.dims.vstatus[c[K.vstatus]])) return; const o=bm[c[K.month]]=bm[c[K.month]]||JOURNEY.map(()=>0); o[j]+=c[M.claims]; });
@@ -2189,6 +2236,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       var t=document.createElement('table'); t.innerHTML='<thead><tr><th>Report</th><th>Received</th><th></th></tr></thead>'; var tb=document.createElement('tbody');
       list.forEach(function(r){ var tr=document.createElement('tr'); var a=document.createElement('a'); a.href=r.file; a.textContent='Download'; a.className='ghost'; [r.label,r.received].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.append(td); }); var td=document.createElement('td'); td.className='n'; td.append(a); tr.append(td); tb.append(tr); });
       t._exp=1; t.append(tb); card.append(hd,p,t); wraps[wraps.length-1].append(card); };
+    if(me.finance&&window.allowFinance) window.allowFinance();
     add('Sign out','logout','Signed in as '+(me.email||''));
     document.querySelectorAll('.private-only').forEach(function(a){ a.hidden=false; });
     // the header stays short: the pages for whoever feeds the dashboard are a quiet line at the bottom

@@ -40,7 +40,6 @@ BUCKETS = ["0 - 30 Days", "31 - 60 Days", "61 - 90 Days", "91 - 120 Days", "121 
 
 def reports(today, start="2021-01-01"):
     """What is asked of eBO. `range`: the period, asked for in pieces; `whole`: one request, with these fixed dates."""
-    year = today[:4]
     return {
         "claims": {"id": "iCA3BFA55AF6248F4867C0D816CD4C2B2", "range": (start, today), "params":
                    [("filter_charges", "Service Date"), ("tran_type", "Unassociated")] + groups(["Facility", "Visit Status", "Patient Name", "Payer Name"], 4, 3)
@@ -53,17 +52,17 @@ def reports(today, start="2021-01-01"):
         "aging": {"id": "i8714C0325C3D46D89F02C5550818DA0E", "params":
                   [("UseDate", "No"), ("FilterClaimsBy", "Claim Date")] + dates("2000-01-01", today)
                   + [("aging_date", "Claim Date"), ("Collection Status", "All"), ("balance_type", "All Balances"), ("Ins Type", "All")]
-                  + groups(["Facility", "Patient Name", "Visit Type", "Visit Status"], 4, 3) + multi("facts", BUCKETS)},
+                  + groups(["Patient Name", "Payer", "Appointment / Servicing Provider", "Visit Type"], 4, 3) + multi("facts", BUCKETS)},
         "denials": {"id": "i29B521667343490DAFAAC98F2044DF0C", "range": (start, today), "params":
-                    [("filter_charges", "Service Date"), ("tran_type", "Unassociated")] + groups(["Facility", "Patient Name", "Payer Name", "Visit Status"], 4, 3)
+                    [("filter_charges", "Service Date"), ("tran_type", "Unassociated")] + groups(["Month", "Payer Name", "Visit Type", "Patient Name"], 4, 3)
                     + [("facts", "Denial Amount"), ("facts_type", "Summary")] + multi("Code", ["CAS Code", "Remark Code"])
                     + multi("MEP", ["Manual Posting", "ERA Posting"]) + [("IncludeVoidedClaims", "Yes")]},
         "visits": {"id": "i18E382EF36654DE48AA464B53585EC33", "range": (start, today), "params": VISIT_BASE
                    + multi("count", ["Visit Count", "Patient Count", "Office Visits", "Out of Office Visits", "Recurring Visits (Visits requiring follow-up)",
                                      "Locked Visits", "Unlocked Visits", "Marked Done Visits"])
                    + groups(["Facility", "Visit Status", "Visit Type", "Patient Name"], 6)},
-        "visits_daily": {"id": "i18E382EF36654DE48AA464B53585EC33", "range": (year + "-01-01", today), "params": VISIT_BASE
-                         + multi("count", ["Visit Count", "Locked Visits", "Unlocked Visits"])
+        "visits_daily": {"id": "i18E382EF36654DE48AA464B53585EC33", "range": (start, today), "params": VISIT_BASE
+                         + multi("count", ["Visit Count", "Recurring Visits (Visits requiring follow-up)", "Locked Visits", "Unlocked Visits", "Marked Done Visits"])
                          + groups(["Appointment Date", "Visit Status", "Visit Type", "Patient Name"], 6)},
     }
 

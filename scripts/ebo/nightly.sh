@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
-TODAY=$(TZ=America/Los_Angeles date +%F); YEAR=${TODAY%%-*}
+TODAY=$(TZ=America/Los_Angeles date +%F)
 export TZ=America/Los_Angeles
 
 python3 aws/pipeline/ecw.py "$OUT"
@@ -16,7 +16,7 @@ done
 
 cp data.js "$OUT/before.js"; cp data.js "$OUT/data.js"
 python3 scripts/build_data.py "$OUT/claims.csv" --aging "$OUT/aging.csv" --visits "$OUT/visits.csv" \
-  --visits-daily "$OUT/visits_daily.csv" --visits-daily-span "$YEAR-01-01..$TODAY" \
+  --visits-daily "$OUT/visits_daily.csv" --visits-daily-span "2021-01-01..$TODAY" \
   --denials "$OUT/denials.csv" --reports-as-of "$TODAY" --out "$OUT/data.js"
 
 # refuse to publish a build that lost data compared with what is live

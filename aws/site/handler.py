@@ -280,7 +280,8 @@ def route(event):
         return send_object("site/public/login.html", headers, head=head, public=True)
     if path == "/api/auth/session":
         if not session: return as_json({"error": {"code": "unauthenticated", "message": "Not signed in"}}, 401)
-        return as_json({"email": session["email"], "name": session["name"], "expiresAt": session["expires"], "idleTimeoutSeconds": auth.IDLE})
+        return as_json({"email": session["email"], "name": session["name"], "expiresAt": session["expires"], "idleTimeoutSeconds": auth.IDLE,
+                        "finance": auth.may_see_finance(session.get("groups") or [])})
 
     # ---- everything below needs a session ----
     if not session:
@@ -301,6 +302,8 @@ def route(event):
         try: return respond(200, S3.get_object(Bucket=BUCKET, Key="status.json")["Body"].read(), "application/json; charset=utf-8")
         except ClientError: return as_json({"refreshedAt": None, "messages": ["No refresh has run yet."]})
     rel = path.lstrip("/")
+    if rel == "finance.js" and not auth.may_see_finance(session.get("groups") or []):       # the Finance tab is for its own group only
+        return respond(200, b"window.FINANCE_DATA = null; window.FINANCE_HIDDEN = true;", "application/javascript; charset=utf-8", headers={"Cache-Control": "no-store"})
     if not SAFE_PATH.match(rel) or ".." in rel or "//" in rel:
         return respond(400, "Bad request")
     if rel.startswith(("private/", "reports/")):

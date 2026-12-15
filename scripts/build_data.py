@@ -65,9 +65,9 @@ def first_rows(path):
 
 
 def sheet(path):
-    """Rows of the first sheet, the index of the header row (first cell 'Facility') and the cleaned header."""
+    """Rows of the first sheet, the index of the header row (first cell 'Facility' or 'Patient Name') and the cleaned header."""
     rows = first_rows(path)
-    hi = next(i for i, r in enumerate(rows) if r and r[0] == "Facility")
+    hi = next(i for i, r in enumerate(rows) if r and r[0] in ("Facility", "Patient Name"))
     return rows, hi, [clean(x) if x is not None else "" for x in rows[hi]]
 
 
@@ -133,6 +133,12 @@ def build_aging(path, as_of=None):
     if "Visit Type" in group: out["byVisit"] = agg(lambda r: visit_label(r[group["Visit Type"]]))
     if "Payer" in group: out["byPayer"] = agg(lambda r: clean(r[group["Payer"]]))
     if "Visit Status" in group: out["byStatus"] = agg(lambda r: status_label(r[group["Visit Status"]]))
+    # payer x provider x service, so the page can apply its payer, provider and service filters to this snapshot
+    prov = next((group[k] for k in group if "Provider" in k), None)
+    if "Payer" in group and "Visit Type" in group:
+        nm = lambda r, i: clean(r[i]) if i is not None and r[i] else ""
+        cells = agg(lambda r: (nm(r, group["Payer"]), nm(r, prov), visit_label(r[group["Visit Type"]])))
+        out["keys"] = ["payer", "provider", "visit"]; out["cells"] = [[*k, *v] for k, v in sorted(cells.items())]
     col_sum = lambda name: round(sum(r[H.index(name)] or 0 for r in recs), 2)
     if "Claims Not Submitted" in H:  # an "of which" figure: already inside the age buckets
         out["notSubmitted"] = col_sum("Claims Not Submitted")
@@ -150,6 +156,9 @@ _FAMILY = [("Mito Boost", r"^(mini )?mito"), ("Foundational Flow", r"foundationa
            ("Pellets", r"pellets"), ("PRP", r"\bprp\b"), ("Nano Bath", r"nano"), ("Energetics", r"scenar|microcurrent|biocharger|lymph|biomod"),
            ("Diagnostics & labs", r"diagnostic|lab draw|blood draw|mead"),
            ("Office visits", r"follow ?up|new patient|baseline|telemedicine|transfer of care|level 2|cognitive")]
+
+
+JOURNEY_TYPES = {"New Patient", "Diagnostics", "MEAD Assessment", "New Patient 1 hour Follow Up", "Functional Initial Baseline"}   # JOURNEY in index.html
 
 
 def visit_kind(t):
@@ -270,6 +279,12 @@ def visits_daily(path, span=None):
     ATT = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
     days = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0])); who = collections.defaultdict(lambda: collections.defaultdict(set))
     seen = collections.defaultdict(set)      # day -> individuals attended, for the "active patients" count
+    c_fu = next((i for i, x in enumerate(H) if x.startswith("Recurring Visits")), None)
+    c_done = H.index("Marked Done Visits") if "Marked Done Visits" in H else None
+    cube = collections.defaultdict(lambda: [0, 0, 0, 0])      # (day, visit type, status) -> appointments, note locked, follow-up, marked done: every status
+    jour = collections.defaultdict(lambda: collections.defaultdict(lambda: [set(), set(), set()]))   # period -> A&P visit type -> patients scheduled, attended, missed
+    allp = collections.defaultdict(set)      # period -> everyone with an appointment, any status
+    kinds = {}
     cd = cs = ct = None
     for r in rows[hi + 1:]:
         if not r or len(r) <= n: continue
@@ -280,32 +295,68 @@ def visits_daily(path, span=None):
         if r[vt]: ct = r[vt]
         if not (r[pat] and r[n] and cd and cs and ct): continue
         code = clean(cs).split(" : ")[0]; locked = int(r[lk] or 0)
-        if code.startswith("CANC") or code in ("N/S", "R/S"): continue
-        if not (status_label(cs) in ATT or locked): continue
-        t = visit_label(ct); v = days[cd.isoformat()][t]; v[0] += int(r[n]); v[1] += locked
-        seen[cd.isoformat()].add(r[pat])
+        t = visit_label(ct); gone = code.startswith("CANC") or code in ("N/S", "R/S"); came = not gone and (status_label(cs) in ATT or bool(locked))
+        kinds[status_label(cs)] = "cancelled" if code.startswith("CANC") else "noShow" if code == "N/S" else "rescheduled" if code == "R/S" else "kept"
+        q = cube[(cd.isoformat(), t, status_label(cs))]; q[0] += int(r[n]); q[1] += locked
+        if c_fu is not None: q[2] += int(r[c_fu] or 0)
+        if c_done is not None: q[3] += int(r[c_done] or 0)
         week = (cd - datetime.timedelta(days=cd.weekday())).isoformat()
-        for per in (cd.isoformat()[:7], f"{cd.year}-Q{(cd.month - 1) // 3 + 1}", str(cd.year), week, "all"):
+        periods = (cd.isoformat()[:7], f"{cd.year}-Q{(cd.month - 1) // 3 + 1}", str(cd.year), week, "all")
+        for per in periods:
+            allp[per].add(r[pat])
+            if t in JOURNEY_TYPES:
+                j = jour[per][t]; j[0].add(r[pat])
+                if came: j[1].add(r[pat])
+                if gone: j[2].add(r[pat])
+        if not came: continue
+        v = days[cd.isoformat()][t]; v[0] += int(r[n]); v[1] += locked
+        seen[cd.isoformat()].add(r[pat])
+        for per in periods:
             for g in ("a", "k:" + visit_kind(t), "t:" + t): who[per][g].add(r[pat])
     # active = attended at least one appointment in the 90 days up to the last day of the report
     since = (datetime.date.fromisoformat(d1) - datetime.timedelta(days=89)).isoformat()
     active = {"days": 90, "from": max(since, d0), "to": d1, "count": len(set().union(*[v for d, v in seen.items() if since <= d <= d1]))}
+    if cube: d0 = max(d0, min(k[0] for k in cube))      # the period asked for can start long before the first appointment
+    types = sorted({k[1] for k in cube}); statuses = sorted({k[2] for k in cube}); ti = {x: i for i, x in enumerate(types)}; si = {x: i for i, x in enumerate(statuses)}
     return {"from": d0, "to": d1, "active": active, "days": {d: dict(sorted(v.items())) for d, v in sorted(days.items())},
-            "patients": {p: {g: len(x) for g, x in sorted(v.items())} for p, v in sorted(who.items())}}
+            "patients": {p: {g: len(x) for g, x in sorted(v.items())} for p, v in sorted(who.items())},
+            # every appointment, any status: [day, visit type, status, appointments, note locked, follow-up, marked done]
+            "types": types, "statuses": statuses, "statusKind": [kinds[x] for x in statuses],
+            "cells": [[k[0], ti[k[1]], si[k[2]], *v] for k, v in sorted(cube.items())],
+            "scheduled": {p: len(v) for p, v in sorted(allp.items())},
+            # A&P steps per period: patients on the schedule, attended at least once, never attended and cancelled or missed
+            "journey": {p: {t: [len(x[0]), len(x[1]), len((x[0] - x[1]) & x[2])] for t, x in sorted(v.items())} for p, v in sorted(jour.items())}}
 
 
 def build_denials(path, as_of=None):
-    """Aggregate the eCW 36.22 Claim Level Denials (patient x payer x visit status) by payer and by visit status."""
-    rows, hi, H = sheet(path)
-    c_pat, c_pay, c_st, c_amt, c_n = (H.index(x) for x in ("Patient Name", "Payer Name", "Visit Status", "Denial Amount", "Denial Count"))
-    recs = [r for r in rows[hi + 1:] if r[c_pay] and r[c_n] is not None]
+    """Aggregate the eCW 36.22 Claim Level Denials. Two layouts: month x payer x visit type x patient (the nightly download:
+    the figures can then follow the period, payer and service filters), or patient x payer x visit status (older exports)."""
+    rows = first_rows(path)
+    hi = next(i for i, r in enumerate(rows) if r and "Denial Count" in [clean(x) for x in r if x is not None])
+    H = [clean(x) if x is not None else "" for x in rows[hi]]
+    c_pat, c_pay, c_amt, c_n = (H.index(x) for x in ("Patient Name", "Payer Name", "Denial Amount", "Denial Count"))
+    num = lambda v: float(v or 0)
+    recs = [r for r in rows[hi + 1:] if len(r) > c_n and r[c_pay] and r[c_n] not in (None, "")]
     def agg(keyfn):
         d = collections.defaultdict(lambda: [0.0, 0, set()])
         for r in recs:
-            v = d[keyfn(r)]; v[0] += r[c_amt] or 0; v[1] += int(r[c_n] or 0); v[2].add(r[c_pat])
+            v = d[keyfn(r)]; v[0] += num(r[c_amt]); v[1] += int(num(r[c_n])); v[2].add(r[c_pat])
         return {k: [round(v[0], 2), v[1], len(v[2])] for k, v in d.items()}
-    return {"source": "36.22 - Claim Level Denials", "asOf": as_of or datetime.date.today().isoformat(), "measures": ["amount", "denials", "patients"],
-            "total": agg(lambda r: "all")["all"], "byPayer": agg(lambda r: clean(r[c_pay])), "byStatus": agg(lambda r: status_label(r[c_st]))}
+    out = {"source": "36.22 - Claim Level Denials", "asOf": as_of or datetime.date.today().isoformat(), "measures": ["amount", "denials", "patients"],
+           "total": agg(lambda r: "all")["all"] if recs else [0.0, 0, 0], "byPayer": agg(lambda r: clean(r[c_pay]))}
+    if "Month" in H and "Visit Type" in H:
+        c_mo, c_vt = H.index("Month"), H.index("Visit Type")
+        def month(v):
+            if isinstance(v, (datetime.datetime, datetime.date)): return v.strftime("%Y-%m")
+            return datetime.datetime.strptime(clean(v).replace("_", " "), "%B %Y").strftime("%Y-%m")
+        cells = collections.defaultdict(lambda: [0.0, 0])
+        for r in recs:
+            v = cells[(month(r[c_mo]), clean(r[c_pay]), visit_label(r[c_vt]))]; v[0] += num(r[c_amt]); v[1] += int(num(r[c_n]))
+        out.update(byVisit=agg(lambda r: visit_label(r[c_vt])), byMonth=agg(lambda r: month(r[c_mo])), byStatus={},
+                   keys=["month", "payer", "visit"], cells=[[k[0], k[1], k[2], round(v[0], 2), v[1]] for k, v in sorted(cells.items())])
+    else:
+        c_st = H.index("Visit Status"); out["byStatus"] = agg(lambda r: status_label(r[c_st]))
+    return out
 
 
 FAMILY = {"Anthem Blue Cross": "Anthem Blue Cross / Blue Cross CA", "Blue Cross California": "Anthem Blue Cross / Blue Cross CA",

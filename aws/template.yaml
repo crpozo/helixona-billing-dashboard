@@ -57,6 +57,10 @@ Parameters:
     Type: String
     Default: dashboard
     Description: Groups of the directory whose members may open the dashboard, separated by commas. Empty lets in everyone who can sign in
+  FinanceGroups:
+    Type: String
+    Default: finance
+    Description: Groups of the directory whose members see the Finance tab (bank and QuickBooks figures), separated by commas. Empty shows it to everyone who may open the dashboard
   SessionSeconds:
     Type: String
     Default: '43200'
@@ -441,6 +445,7 @@ Resources:
           AUTH_CLIENT_ID: !Ref AuthClientId
           SIGN_IN_SECRET_ID: !Ref SignInSecretArn
           ALLOWED_GROUPS: !Ref AllowedGroups
+          FINANCE_GROUPS: !Ref FinanceGroups
           SESSION_TABLE: !Ref SessionTable
           SESSION_IDLE_SECONDS: !Ref SessionIdleSeconds
           SESSION_ABSOLUTE_SECONDS: !Ref SessionSeconds

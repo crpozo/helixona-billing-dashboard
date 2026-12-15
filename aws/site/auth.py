@@ -127,6 +127,14 @@ def identity(id_token):
             "name": str(c.get("name") or c.get("email") or ""), "groups": [str(g) for g in (groups if isinstance(groups, list) else [groups])]}
 
 
+FINANCE_GROUPS = {g.strip() for g in os.environ.get("FINANCE_GROUPS", "").split(",") if g.strip()}
+
+
+def may_see_finance(groups):
+    """The Finance tab (bank and QuickBooks figures) is for the members of these groups only. Empty = everyone who may enter."""
+    return not FINANCE_GROUPS or bool(FINANCE_GROUPS & set(groups))
+
+
 def may_enter(groups):
     return not ALLOWED_GROUPS or bool(ALLOWED_GROUPS & set(groups))
 
