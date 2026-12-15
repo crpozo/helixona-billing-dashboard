@@ -570,7 +570,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       </div>
       <hr class="sep">
       <div id="reconSection">
-        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">Insurance money: what arrived vs. what is recorded in eCW</h3>
+        <h3 style="margin:0 0 4px;font-size:16px;font-weight:600">Reconciliation: bank, check tracker, QuickBooks and eCW</h3>
         <div id="reconHint"></div>
         <div id="recon"></div>
         <h3 style="margin:24px 0 4px;font-size:15px;font-weight:600">Money that cannot be matched insurer by insurer</h3>
@@ -1502,20 +1502,25 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {name:'Check deposits (sender not on the statement)',e:null,b:checks,s:ts,k:null,reading:ckStart?`The bank received ${fmt.usd(checks)} in checks; scanned checks in SharePoint total ${fmt.usd(ts)}. Scanning started ${fmt.monthLong(ckStart)}; from then on the bank received ${fmt.usd(checksSinceScans)} in checks, so scans cover ${fmt.pct(checksSinceScans?Math.min(1.5,ts/checksSinceScans):NaN)} of the deposits. The rest is patient checks and checks that were deposited without a scan.`:'The statement does not show who sent each check.'},
       {name:'Patients (cards + RepeatMD)',e:patE,b:patB,s:0,k:null,reading:`Patients paid ${fmt.usd(patB)} by card and through RepeatMD, but eCW claims show only ${fmt.usd(patE)} of patient payments. The rest is program fees, packages and products that never go through a claim, so the claim reports do not see them.`}];
     const provSel=F.provider.get(), visitSel=F.visit.get();
-    el('reconHint').innerHTML=`<p class="hint" style="margin:2px 0 0">Where each number comes from. Follows the Period and Payer filters.</p><ul class="recon-src"><li><b>Arrived by bank transfer</b>: the bank statement, deposits that carry the insurer’s name, by the day the money arrived. Only Anthem / Blue Cross CA and Medicare pay this way.</li><li><b>Arrived by paper check</b>: the checks scanned into the Insurance Checks folders in SharePoint, by the day they were deposited${ckStart?` (scanning started ${fmt.monthLong(ckStart)})`:''}.</li><li><b>Recorded in eCW</b>: eCW report 361.05, insurer payments posted on claims for visits in the period.</li><li><b>Gap</b> = arrived − recorded. The bank side goes by the day the money arrived and eCW by the day of the visit, so a small gap is normal. <b>Checks to enter in eCW</b> is the part to act on: checks that are on file and have no payment in eCW.</li></ul>`+((provSel||visitSel)?'<p class="hint" style="margin:0 0 10px">The provider and service filters change the eCW column only, so the columns cannot be compared while those filters are on.</p>':'')+(CK?'':'<p class="hint" style="margin:0 0 10px">No check feed is loaded: the paper check column is empty.</p>');
+    el('reconHint').innerHTML=`<p class="hint" style="margin:2px 0 0">The same insurance money in each system, side by side. When a line does not match, the column that differs shows where the failure is. Follows the Period and Payer filters.</p><ul class="recon-src"><li><b>Bank</b>: what reached the account. Transfers carry the insurer’s name on the statement (only Anthem / Blue Cross CA and Medicare pay this way); a paper check does not, so it is assigned to its insurer through its scan.</li><li><b>Check tracker</b>: the paper checks scanned into the Insurance Checks folders in SharePoint, by the day they were deposited${ckStart?` (scanning started ${fmt.monthLong(ckStart)})`:''}.</li><li><b>QuickBooks</b>: ${(window.FINANCE_DATA||{}).incomeByPayer?'income recorded for each insurer.':'empty for now. The QuickBooks figures loaded are totals by account, not by insurer; it fills in with the QuickBooks report of income by customer, month by month.'}</li><li><b>eCW</b>: report 361.05, insurer payments posted on claims for visits in the period.</li><li><b>Difference bank to eCW</b> = Bank − eCW. Above zero: money arrived that is not recorded in eCW. Below zero: eCW records more than can be traced to the bank. The bank goes by the day the money arrived and eCW by the day of the visit, so a small difference is normal (shown in green).</li></ul>`+((provSel||visitSel)?'<p class="hint" style="margin:0 0 10px">The provider and service filters change the eCW column only, so the columns cannot be compared while those filters are on.</p>':'')+(CK?'':'<p class="hint" style="margin:0 0 10px">No check feed is loaded: the check tracker column is empty.</p>');
     LASTB={sl,rows,E,eft,checks,te,tb,ts,ck};
     out.forEach(o=>{ if(o._class==='total'){ o._class='total clickable'; o._row=true; } });
     const two=(top,bottom,cls)=>{ const w=h('span',{style:'display:block;white-space:normal;line-height:1.35'}); w.append(h('span',{style:'display:block',text:top})); if(bottom) w.append(cls?h('span',{class:'pill '+cls,style:'margin-top:4px;font-size:11px;white-space:nowrap',text:bottom}):h('span',{style:'display:block;font-size:11.5px;color:var(--ink-2)',text:bottom})); return w; };
     const gap=r=>{ const d=r.b+r.s-r.e, ok=Math.abs(d)<=tol(r.e,r.b+r.s); return two((d>0?'+':'')+fmt.usd(d), ok?'matches':d>0?'arrived, not in eCW':'in eCW, not traced', ok?'good':'warn'); };
     const say=r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:230px;max-width:520px;white-space:normal;line-height:1.45',text:r.reading});
-    table(el('recon'), [{label:'Insurer',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},
-      {label:'Arrived by bank transfer',sub:'bank statement',num:1,render:r=>r.b?fmt.usd(r.b):'–'},
-      {label:'Arrived by paper check',sub:'checks scanned in SharePoint',num:1,render:r=>r.s?fmt.usd(r.s):'–'},
-      {label:'Total arrived',sub:'transfer + checks',num:1,render:r=>h('strong',{text:fmt.usd(r.b+r.s)})},
-      {label:'Recorded in eCW',sub:'eCW report 361.05',num:1,render:r=>h('strong',{text:fmt.usd(r.e)})},
-      {label:'Gap',sub:'arrived − recorded',num:1,render:gap},
-      {label:'Checks to enter in eCW',sub:'on file, no payment in eCW',num:1,render:r=>r.k&&r.k.notInEcw.amt>0.5?two(fmt.usd(r.k.notInEcw.amt),fmt.int(r.k.notInEcw.n)+' checks','crit'):'–'},
-      {label:'What to do',render:say}], out.filter(o=>o.e!=null&&!o.name.startsWith('Patients')), {onRow:openRecon,all:1});
+    // the clinic's own layout: one line per insurer, the same money in each system side by side
+    const QP=(window.FINANCE_DATA||{}).incomeByPayer||null; const keepQ=monthIn(activeRange());
+    const qb=r=>{ if(!QP) return null; const pick=n=>(QP.rows[n]||[]).reduce((a,v,ix)=>a+(keepQ(QP.months[ix])?v:0),0); return r.name==='All insurers'?Object.keys(QP.rows).reduce((a,n)=>a+pick(n),0):r.name==='Other insurers'?Object.keys(QP.rows).filter(n=>!FAMS.includes(n)).reduce((a,n)=>a+pick(n),0):pick(r.name); };
+    const ORDER=['Anthem Blue Cross / Blue Cross CA','Blue Shield of California','Aetna','United / UMR','Cigna','Medicare Part B (Noridian)','Other insurers','All insurers'];
+    const main=out.filter(o=>o.e!=null&&!o.name.startsWith('Patients')).sort((a,b)=>ORDER.indexOf(a.name)-ORDER.indexOf(b.name));
+    const diff=r=>{ const d=r.b+r.s-r.e, ok=Math.abs(d)<=tol(r.e,r.b+r.s); return h('span',{class:'pill '+(ok?'good':'warn'),style:'white-space:nowrap;font-weight:600',text:(d>0?'+':'')+fmt.usd(d)}); };
+    table(el('recon'), [{label:'Reconciliation',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},
+      {label:'Bank',sub:'transfers on the statement + checks deposited',num:1,render:r=>fmt.usd(r.b+r.s)},
+      {label:'Check tracker',sub:'paper checks scanned in SharePoint',num:1,render:r=>r.s?fmt.usd(r.s):'–'},
+      {label:'QuickBooks',sub:QP?'income recorded for the insurer':'not split by insurer yet',num:1,render:r=>{ const v=qb(r); return v==null?'–':fmt.usd(v); }},
+      {label:'eCW',sub:'payments posted on claims (361.05)',num:1,render:r=>fmt.usd(r.e)},
+      {label:'Difference bank to eCW',sub:'bank − eCW',num:1,render:diff},
+      {label:'What to do',render:say}], main, {onRow:openRecon,all:1});
     table(el('recon2'), [{label:'Money',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},
       {label:'On the bank statement',sub:'by the day it arrived',num:1,render:r=>h('strong',{text:fmt.usd(r.b)})},
       {label:'Compared with',num:1,render:r=>r.e==null?two(fmt.usd(r.s),'checks scanned in SharePoint'):two(fmt.usd(r.e),'patient payments on eCW claims')},
@@ -2154,6 +2159,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const days=[].concat(...months.map(m=>IQ.daysToFirstAppt[m]||[])).sort((a,b)=>a-b); const T1=IQ.summaryOnly&&IQ.timing&&IQ.timing.inquiryToFirstAppt; const med=T1?T1.medianDays:days.length?days[Math.floor((days.length-1)/2)]:null;
     const lost=(byOutcome['Rejected']||0)+(byOutcome['Abandoned']||0), open=total-appr-lost-(byOutcome['Paused- Pt Requested']||0);
     const share=n=>total?fmt.pct(n/total):'—';
+    el('kpisMkt').dataset.src='admissions tracker';
     tiles(el('kpisMkt'),[
       {l:'Inquiries',v:fmt.int(total),d:IQ.summaryOnly?'all rows in the tracker':full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:months.length?`received ${fmt.month(months[0])}${months.length>1?' to '+fmt.month(months[months.length-1]):''}`:'no inquiries received in this period'},
       {l:'Approved',v:fmt.int(appr),d:`${share(appr)} of inquiries`},
@@ -2163,7 +2169,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {l:'Paused or still open',v:fmt.int(total-appr-lost),d:`${fmt.int(byOutcome['Paused- Pt Requested']||0)} paused by the patient · ${fmt.int(Math.max(0,open))} in review`}]);
     el('mktPill').hidden=true; el('mktNote').hidden=true;
     el('mktHint').textContent=`From the admissions tracker as of ${IQ.asOf}: ${fmt.int(IQ.inquiries)} inquiries in all. Only counts are shown here; names stay in the tracker. `+(IQ.summaryOnly?'This copy holds totals only, so it cannot follow the Period filter.':'Follows the Period filter by the month the inquiry was received'+(rI&&!wholeMonths(rI)?' (every month the period touches)':'')+'; payer, provider and service do not apply to inquiries.');
-    el('kpisMkt').dataset.src='admissions tracker';
+
     // by month
     const mrows=months.slice().reverse().map(m=>({name:fmt.monthLong(m),o:IQ.byMonthOutcome[m]||{}}));
     if(full&&IQ.byMonthOutcome.unknown) mrows.push({name:IQ.summaryOnly?'Outside these months':'Date to check',o:IQ.byMonthOutcome.unknown,_class:'other'});
