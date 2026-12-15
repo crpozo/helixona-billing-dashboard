@@ -2163,7 +2163,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     tiles(el('kpisMkt'),[
       {l:'Inquiries',v:fmt.int(total),d:IQ.summaryOnly?'all rows in the tracker':full?`${fmt.monthLong(all[0])} to ${fmt.monthLong(all[all.length-1])}`:months.length?`received ${fmt.month(months[0])}${months.length>1?' to '+fmt.month(months[months.length-1]):''}`:'no inquiries received in this period'},
       {l:'Approved',v:fmt.int(appr),d:`${share(appr)} of inquiries`},
-      {l:'First appointment set',v:fmt.int(stepN('first_appt')),d:`${fmt.int(stepN('scheduled'))} with scheduling complete`},
+      {l:'First appointment set',v:fmt.int(stepN('first_appt')),d:`Patients with a first appointment booked · scheduling marked complete for ${fmt.int(stepN('scheduled'))}, counted separately`},
       {l:'Inquiry to first appointment',v:med==null?'—':med+' days',d:med==null?'no first appointments in this period':T1?`median · middle half ${T1.p25}–${T1.p75} days`:`median of ${days.length} patients`},
       {l:'Rejected or abandoned',v:fmt.int(lost),d:`${fmt.int(byOutcome['Rejected']||0)} rejected · ${fmt.int(byOutcome['Abandoned']||0)} abandoned`},
       {l:'Paused or still open',v:fmt.int(total-appr-lost),d:`${fmt.int(byOutcome['Paused- Pt Requested']||0)} paused by the patient · ${fmt.int(Math.max(0,open))} in review`}]);
