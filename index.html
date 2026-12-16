@@ -14,7 +14,7 @@
   --page:#ffffff; --surface:#ffffff; --surface-2:#f6f5f3; --surface-3:#faf6ec;
   --ink:#121212; --ink-2:#58524b; --muted:#7a736a; --grid:#e9e6e1; --axis:#d6d1c9; --border:#e3dfd8;
   --black:#050505; --black-ink:#f6f5f3; --gold:#d4b77a; --gold-2:#c4a368; --gold-ink:#121212;
-  --s1:#b8923a; --s2:#2f5fb0; --s3:#1f8a6a; --s4:#8e4fa8; --s-neutral:#b5aea4;
+  --s1:#b8923a; --s2:#2f5fb0; --s3:#1f8a6a; --s4:#8e4fa8;--s5:#c2553f; --s-neutral:#b5aea4;
   --ok-bg:#dcefe3; --ok:#245f3d; --warn-bg:#fbecd2; --warn:#8a5210; --bad-bg:#f9dcd9; --bad:#8e2c24;
   --radius:12px; --shadow:0 1px 2px rgb(18 18 18 / .04);
 }
@@ -24,7 +24,7 @@
     --page:#0b0b0b; --surface:#141414; --surface-2:#1e1d1b; --surface-3:#262219;
     --ink:#f6f5f3; --ink-2:#cfc9c0; --muted:#938c82; --grid:#2a2825; --axis:#3b3733; --border:#2a2825;
     --black:#050505; --black-ink:#f6f5f3; --gold:#d4b77a; --gold-2:#c4a368; --gold-ink:#121212;
-    --s1:#b48f3f; --s2:#5b8be0; --s3:#2fa07f; --s4:#a673d1; --s-neutral:#6a645c;
+    --s1:#b48f3f; --s2:#5b8be0; --s3:#2fa07f; --s4:#a673d1;--s5:#e0705a; --s-neutral:#6a645c;
     --ok-bg:#1d3a2a; --ok:#9fd4b3; --warn-bg:#3d2c12; --warn:#f0c37a; --bad-bg:#43201c; --bad:#f0a59c;
     --shadow:none;
   }
@@ -34,7 +34,7 @@
   --page:#0b0b0b; --surface:#141414; --surface-2:#1e1d1b; --surface-3:#262219;
   --ink:#f6f5f3; --ink-2:#cfc9c0; --muted:#938c82; --grid:#2a2825; --axis:#3b3733; --border:#2a2825;
   --black:#050505; --black-ink:#f6f5f3; --gold:#d4b77a; --gold-2:#c4a368; --gold-ink:#121212;
-  --s1:#b48f3f; --s2:#5b8be0; --s3:#2fa07f; --s4:#a673d1; --s-neutral:#6a645c;
+  --s1:#b48f3f; --s2:#5b8be0; --s3:#2fa07f; --s4:#a673d1;--s5:#e0705a; --s-neutral:#6a645c;
   --ok-bg:#1d3a2a; --ok:#9fd4b3; --warn-bg:#3d2c12; --warn:#f0c37a; --bad-bg:#43201c; --bad:#f0a59c;
   --shadow:none;
 }
@@ -188,6 +188,8 @@ tr.clickable{cursor:pointer}
 .trend-group-l strong{display:block;font-size:13.5px}.trend-group-l span{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.35}
 .trend-group .trend-chips{margin:0;gap:10px 10px}
 .trend-box{margin-top:18px}
+.trend-legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 2px 8px;font-size:13px;color:var(--ink-2)}
+.trend-leg{display:inline-flex;gap:7px;align-items:center}.trend-leg strong{color:var(--ink)}.trend-leg em{font-style:normal;color:var(--muted);font-size:12px}
 @media (max-width:720px){.trend-group{grid-template-columns:1fr;gap:10px}}
 .trend-btn:hover,.trend-btn:focus-visible{border-color:var(--gold);color:var(--ink);outline:none}
 .trend-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
@@ -2034,7 +2036,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     ivOpen:{l:'IV slots left open',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.open:null},
     ivBlocked:{l:'IV slots blocked or on break',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.working?c.iv.blocked:null},
   };
-  let trendSel=['claims'], trendGran='month';
+  let trendSel=['claims'], trendGran='month', trendMode='real'; const trendSlot={};
   function trendData(gran){ const key=gran==='week'?'week':'month'; const payer=F.payer.get(), prov=F.provider.get(), visit=F.visit.get(); const dimOn=!!(payer||prov||visit);
     const kd=apptKind==='all'?null:D.dims.visit.map(n=>kindOf(n)===apptKind);
     const rows=cells.filter(c=>(!payer||payer.has(c[K.payer]))&&(!prov||prov.has(c[K.provider]))&&(!visit||visit.has(c[K.visit]))&&(!kd||kd[c[K.visit]]));
@@ -2047,6 +2049,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const bkG={}, ivG={}; const vN=selNames('visit');
     if(BK) BK.cells.forEach(c=>{ if(vN&&!vN.has(BK.types[c[2]])) return; const x=gran==='week'?wkOf(c[0]):c[0].slice(0,7); (bkG[x]=bkG[x]||[]).push(c); xs.add(x); });
     if(CAP) CAP.cells.forEach(c=>{ if(c[0]>D.asOf||!/^IV/i.test(CAP.resources[c[1]])) return; const x=gran==='week'?wkOf(c[0]):c[0].slice(0,7); (ivG[x]=ivG[x]||[]).push(c); });
+    Object.keys(ivG).forEach(x=>{ if(new Set(ivG[x].map(c=>c[0])).size<(gran==='week'?2:5)) delete ivG[x]; });   // a period with only a day or two loaded is not a fair starting point
     const grp=apptKind==='all'?'a':'k:'+apptKind; const first=months[0]||'2025-07';
     let list=[...xs].filter(x=>x>=(gran==='week'?first+'-01':first)).sort(); if(gran==='week') list=list.slice(-26);
     return {dimOn, per:list.map(x=>({x, name:gran==='week'?fmt.weekLong(x):fmt.monthLong(x), short:gran==='week'?fmt.week(x):fmt.month(x), t:totals(g.get(x)||[]), pay:PAY?(pay[x]||0):null,
@@ -2065,14 +2068,40 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const draw=()=>{ body.innerHTML=''; const TD=trendData(trendGran); const sel0=trendSel.filter(k=>TREND[k]); const i0=sel0.length?TD.per.findIndex(p=>sel0.some(k=>{ const v=TREND[k].get(p); return v!=null&&isFinite(v); })):0; const per=TD.per.slice(Math.max(0,i0));   // start where the chosen figures have data
       const bar=h('div',{style:'display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 6px'}); const seg=h('span',{class:'segx',role:'group','aria-label':'Step'}); [['month','Month by month'],['week','Week by week']].forEach(([v,n])=>{ const b=h('button',{type:'button',text:n,class:v===trendGran?'on':''}); b.onclick=()=>{ trendGran=v; draw(); }; seg.append(b); }); bar.append(seg); body.append(bar);
       const GROUPS=[['Billing',['claims','pay'],'Claims and money'],['Patients and visits',['sched'],'People seen and how often'],['Work waiting',['ow'],'Notes to lock, charges to enter'],['Appointments',['book'],'What was booked and what happened to it'],['IV capacity',['cap'],'Half-hour slots in the IV rooms']];
-      const picker=h('div',{class:'trend-picker'}); const top=h('div',{class:'trend-picker-top'}); top.append(h('strong',{text:'Figures to compare'}),h('span',{class:'hint',text:trendSel.length+' selected · each one gets its own chart on the same time line'})); if(trendSel.length){ const cl=h('button',{type:'button',class:'trend-clear',text:'Clear all'}); cl.onclick=()=>{ trendSel=[]; draw(); }; top.append(cl); } picker.append(top);
+      const picker=h('div',{class:'trend-picker'}); const top=h('div',{class:'trend-picker-top'}); top.append(h('strong',{text:'Figures to compare'}),h('span',{class:'hint',text:trendSel.length+' of 5 selected · they are drawn together on one chart'})); if(trendSel.length){ const cl=h('button',{type:'button',class:'trend-clear',text:'Clear all'}); cl.onclick=()=>{ trendSel=[]; draw(); }; top.append(cl); } picker.append(top);
       GROUPS.forEach(([name,srcs,sub])=>{ const items=Object.entries(TREND).filter(([k,m])=>srcs.includes(m.src)); if(!items.length) return; const row=h('div',{class:'trend-group'}); const lab=h('div',{class:'trend-group-l'}); lab.append(h('strong',{text:name}),h('span',{text:sub})); const chips=h('div',{class:'trend-chips'});
-        items.forEach(([k,m])=>{ const off=(m.src==='sched'&&(TD.dimOn||!(D.visits&&D.visits.daily)))||(m.src==='pay'&&!PAY)||(m.src==='ow'&&!OW)||(m.src==='book'&&!BK)||(m.src==='cap'&&!CAP); const l=h('label',{class:'chip'+(trendSel.includes(k)?' on':'')+(off?' off':''),title:off?'Not available with a payer, provider or service chosen: the schedule report carries none of them':''}); const cb=h('input',{type:'checkbox'}); cb.checked=trendSel.includes(k); cb.disabled=off; cb.onchange=()=>{ trendSel=cb.checked?[...trendSel,k]:trendSel.filter(x=>x!==k); draw(); }; l.append(cb,document.createTextNode(m.l)); chips.append(l); });
+        items.forEach(([k,m])=>{ const off=(m.src==='sched'&&(TD.dimOn||!(D.visits&&D.visits.daily)))||(m.src==='pay'&&!PAY)||(m.src==='ow'&&!OW)||(m.src==='book'&&!BK)||(m.src==='cap'&&!CAP); const l=h('label',{class:'chip'+(trendSel.includes(k)?' on':'')+(off?' off':''),title:off?'Not available with a payer, provider or service chosen: the schedule report carries none of them':''}); const cb=h('input',{type:'checkbox'}); cb.checked=trendSel.includes(k); cb.disabled=off; cb.onchange=()=>{ trendSel=cb.checked?[...trendSel,k].slice(-5):trendSel.filter(x=>x!==k); draw(); }; l.append(cb,document.createTextNode(m.l)); chips.append(l); });
         row.append(lab,chips); picker.append(row); }); body.append(picker);
-      const pal=[css('--s1'),css('--s2'),css('--s3'),css('--s4'),css('--gold-2')]; const shown=trendSel.filter(k=>TREND[k]);
+      const pal=[css('--s1'),css('--s2'),css('--s3'),css('--s4'),css('--s5')]; const shown=trendSel.filter(k=>TREND[k]);
+      Object.keys(trendSlot).forEach(k=>{ if(!shown.includes(k)) delete trendSlot[k]; }); shown.forEach(k=>{ if(trendSlot[k]==null){ const used=new Set(Object.values(trendSlot)); trendSlot[k]=[0,1,2,3,4].find(n=>!used.has(n)); } });   // a figure keeps its colour while it stays ticked
+      const unit=m=>m.f===fmt.usd?'$':m.f===fmt.pct?'%':m.f===fmt.int?'#':'x'; const same=new Set(shown.map(k=>unit(TREND[k]))).size<=1; const indexed=shown.length>1&&(!same||trendMode==='index');
       if(!shown.length) body.append(h('div',{class:'empty',text:'Tick at least one figure.'}));
-      shown.forEach((k,i)=>{ const m=TREND[k]; const box=h('div',{class:'trend-box'}); const last=per.length?m.get(per[per.length-1]):null; const hd=h('div',{class:'trend-head'}); hd.append(h('i',{class:'swatch',style:'background:'+pal[i%pal.length]}),h('strong',{text:m.l}),h('span',{text:last!=null&&isFinite(last)?' · '+per[per.length-1].name+': '+m.f(last):''})); box.append(hd); trendChart(box,per,m,pal[i%pal.length]); body.append(box); });
-      if(shown.length&&per.length) table(section(body,'The figures behind the charts','Most recent first. The latest '+(trendGran==='week'?'week':'month')+' is still in progress.'),[{label:trendGran==='week'?'Week':'Month',key:'name'},...shown.map(k=>({label:TREND[k].l,num:1,render:p=>{ const v=TREND[k].get(p); return v==null||!isFinite(v)?'–':TREND[k].f(v); }}))],per.slice().reverse(),{all:trendGran==='month'});
+      if(shown.length&&per.length){ const box=h('div',{class:'trend-box'});
+        const series=shown.map(k=>{ const m=TREND[k]; const raw=per.map(p=>{ const v=m.get(p); return v!=null&&isFinite(v)?v:null; }); const base=raw.find(v=>v!=null&&Math.abs(v)>1e-9); return {k,m,raw,base,color:pal[trendSlot[k]],vals:indexed?raw.map(v=>v==null||!base?null:v/base*100):raw}; });
+        const hd=h('div',{class:'trend-head',style:'flex-wrap:wrap;gap:10px 16px'}); hd.append(h('strong',{text:shown.length>1?(indexed?'Change of each figure since its first period (first period = 100)':'The figures together'):series[0].m.l}));
+        if(shown.length>1){ const seg=h('span',{class:'segx',role:'group','aria-label':'Scale',style:'margin-left:auto'}); [['real','Real values'],['index','Relative change']].forEach(([v,n])=>{ const on=(v==='index')===indexed; const b=h('button',{type:'button',text:n,class:on?'on':''}); if(v==='real'&&!same){ b.disabled=true; b.title='These figures are in different units (dollars, counts, percentages), so they can only share a chart as relative change'; b.style.opacity=.45; b.style.cursor='not-allowed'; } b.onclick=()=>{ trendMode=v; draw(); }; seg.append(b); }); hd.append(seg); }
+        box.append(hd);
+        const lg=h('div',{class:'trend-legend'}); series.forEach(sr=>{ const li=per.length-1; const last=sr.raw[li], first=sr.raw.find(v=>v!=null); const it=h('span',{class:'trend-leg'}); it.append(h('i',{class:'swatch',style:'background:'+sr.color}),h('span',{text:sr.m.l}),h('strong',{text:last!=null?sr.m.f(last):'–'})); if(indexed&&last!=null&&sr.base) it.append(h('em',{text:(last>=sr.base?'+':'−')+fmt.pct(Math.abs(last-sr.base)/Math.abs(sr.base))+' since the start'})); lg.append(it); }); box.append(lg);
+        const all=series.flatMap(sr=>sr.vals.filter(v=>v!=null));
+        if(!all.length) box.append(h('div',{class:'empty',text:'No data for these figures with the filters chosen.'}));
+        else { const W=1000,H=380,pad={l:10,r:70,t:16,b:30}; const iw=W-pad.l-pad.r, ih=H-pad.t-pad.b; let lo=0, hi=niceMax(Math.max(...all,0.0001));
+          if(indexed){ const mn=Math.min(...all,100), mx=Math.max(...all,100); const stepI=niceMax((mx-mn)/4||10)/1; lo=Math.max(0,Math.floor(mn/stepI)*stepI); hi=Math.ceil(mx/stepI)*stepI; if(hi<=lo) hi=lo+stepI; }
+          const X=i=>pad.l+(per.length>1?i*iw/(per.length-1):iw/2), Y=v=>pad.t+ih-((v-lo)/(hi-lo))*ih; const axisF=indexed?(v=>Math.round(v)):series[0].m.f;
+          const svg=h('svg',{svg:1,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':shown.map(k=>TREND[k].l).join(', ')+' over time',style:'width:100%;height:auto;display:block'});
+          [0,0.25,0.5,0.75,1].forEach(f=>{ const v=lo+(hi-lo)*f; svg.append(h('line',{svg:1,x1:pad.l,x2:W-pad.r,y1:Y(v),y2:Y(v),stroke:css('--grid')||'#e7e2d8','stroke-width':1})); svg.append(h('text',{svg:1,x:W-pad.r+8,y:Y(v)+4,'font-size':12,fill:css('--muted'),text:axisF(v)})); });
+          if(indexed&&lo<100&&hi>100){ svg.append(h('line',{svg:1,x1:pad.l,x2:W-pad.r,y1:Y(100),y2:Y(100),stroke:css('--axis')||'#bbb','stroke-width':1,'stroke-dasharray':'4 4'})); svg.append(h('text',{svg:1,x:pad.l+2,y:Y(100)-6,'font-size':11,fill:css('--muted'),text:'start = 100'})); }
+          const step=Math.ceil(per.length/12); per.forEach((p,i)=>{ if((i%step===0&&per.length-1-i>=step*0.7)||i===per.length-1) svg.append(h('text',{svg:1,x:X(i),y:H-8,'text-anchor':i===per.length-1?'end':i===0?'start':'middle','font-size':12,fill:css('--muted'),text:p.short})); });
+          const dots=per.map(()=>[]);
+          series.forEach(sr=>{ let d='', pen=false; sr.vals.forEach((v,i)=>{ if(v==null){ pen=false; return; } d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' '; pen=true; }); svg.append(h('path',{svg:1,d,fill:'none',stroke:sr.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+            sr.vals.forEach((v,i)=>{ if(v==null) return; const c=h('circle',{svg:1,cx:X(i),cy:Y(v),r:i===per.length-1?4:per.length>30?0:3,fill:sr.color,stroke:css('--surface'),'stroke-width':2}); dots[i].push(c); svg.append(c); }); });
+          const guide=h('line',{svg:1,y1:pad.t,y2:pad.t+ih,stroke:css('--axis')||'#999','stroke-width':1,visibility:'hidden'}); svg.append(guide);
+          const colW=per.length>1?iw/(per.length-1):iw; per.forEach((p,i)=>{ const r=h('rect',{svg:1,x:X(i)-colW/2,y:pad.t,width:colW,height:ih,fill:'transparent'});
+            hoverable(r,p.name,series.map(sr=>[sr.m.l,sr.raw[i]==null?'–':sr.m.f(sr.raw[i])+(indexed&&sr.base&&sr.raw[i]!=null?'  ('+(sr.raw[i]>=sr.base?'+':'−')+fmt.pct(Math.abs(sr.raw[i]-sr.base)/Math.abs(sr.base))+')':'')]));
+            r.addEventListener('mouseenter',()=>{ guide.setAttribute('x1',X(i)); guide.setAttribute('x2',X(i)); guide.setAttribute('visibility','visible'); dots[i].forEach(c=>c.setAttribute('r',5)); }); r.addEventListener('mouseleave',()=>{ guide.setAttribute('visibility','hidden'); dots[i].forEach(c=>c.setAttribute('r',i===per.length-1?4:per.length>30?0:3)); }); svg.append(r); });
+          box.append(svg); }
+        if(indexed) box.append(h('p',{class:'hint',style:'margin:8px 2px 10px',text:'Figures in different units cannot share one scale, so each line shows how far its figure has moved from its own first period (100 = no change, 120 = 20% higher). Lines that rise and fall together are related. Hover over the chart, or read the table below, for the real values.'}));
+        body.append(box); }
+      if(shown.length&&per.length) table(section(body,'The figures behind the chart','Most recent first. The latest '+(trendGran==='week'?'week':'month')+' is still in progress.'),[{label:trendGran==='week'?'Week':'Month',key:'name'},...shown.map(k=>({label:TREND[k].l,num:1,render:p=>{ const v=TREND[k].get(p); return v==null||!isFinite(v)?'–':TREND[k].f(v); }}))],per.slice().reverse(),{all:trendGran==='month'});
       noteBox(body,'<strong>How to read it.</strong> Claims, billed and collected are placed in the month or week of the <em>date of service</em>, so recent periods keep rising as notes are locked and insurers pay. “Collected in the period” places each payment in the month or week it was <em>paid</em>. Patients seen and appointments come from the schedule; ratios divide by the patients seen in that same period. Booked, cancelled, no-shows and same-day bookings come from the schedule loaded since January 2026 and follow the service and service type; IV capacity counts half-hour slots in the IV rooms. These charts follow the payer, provider, service and service type chosen on the page, and always show every period.'); };
     draw(); }
 
