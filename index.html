@@ -1836,7 +1836,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   const wholeMonths=r=>{ if(!r) return true; const e=new Date(r[1].getFullYear(),r[1].getMonth()+1,0).getDate(); return r[0].getDate()===1&&(r[1].getDate()===e||r[1]>=DATA_END); };
   // the pill of a section: which filters it follows, and which of the active ones cannot apply to its report
   const scopeNote=(id,follows,ignored)=>{ const n=el(id); if(!n) return; const off=ignored.filter(x=>x[0]).map(x=>x[1]); n.textContent=off.length?'Not applied here: '+off.join(' · '):'Follows the filters: '+follows; n.className='pill'+(off.length?' warn':''); n.style.whiteSpace='normal'; };
-  const tiles=(node,kp)=>{ node.innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); const src=k.src||node.dataset.src||(/billed|claim|charge/i.test(k.l)?SRC.claims:SRC.sched); t.append(h('div',{class:'src',text:'Source: '+src})); node.append(t); }); };
+  const tiles=(node,kp)=>{ node.innerHTML=''; kp.forEach(k=>{ const t=h('div',{class:'tile'}); t.append(h('div',{class:'l',text:k.l}),h('div',{class:'v',text:k.v}),h('div',{class:'d',text:k.d})); const src=k.src||node.dataset.src||(/billed|claim|charge/i.test(k.l)?SRC.claims:SRC.sched); t.append(h('div',{class:'src',text:'Source: '+src})); if(k.trend&&TREND[k.trend]){ const go=()=>openTrend([k.trend]); t.classList.add('clickable'); t.setAttribute('role','button'); t.tabIndex=0; t.title='Click to see this figure over time and compare it with others'; t.addEventListener('click',go); t.addEventListener('keydown',e=>{ if(e.key==='Enter') go(); }); t.append(h('button',{class:'trend-btn',type:'button',text:'See trend over time'})); } node.append(t); }); };
   function renderVisits(){
     const V=D.visits; if(!V) return;
     el('visitsSection').hidden=false;
@@ -2011,6 +2011,18 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     cashPer:{l:'Appointments without a claim, per patient',f:v=>v.toFixed(1),src:'sched',get:c=>c.seen?Math.max(0,c.appts-c.t.claims)/c.seen:null},
     unlocked:{l:'Unlocked claims',f:fmt.int,src:'ow',get:c=>c.un},
     unbilled:{l:'Unbilled claims',f:fmt.int,src:'ow',get:c=>c.ub},
+    booked:{l:'Appointments booked',f:fmt.int,src:'book',get:c=>c.bk?c.bk.n:null},
+    attended:{l:'Attended',f:fmt.int,src:'book',get:c=>c.bk?c.bk.att:null},
+    cancelled:{l:'Cancelled',f:fmt.int,src:'book',get:c=>c.bk?c.bk.canc:null},
+    cancelPct:{l:'Cancelled, % of booked',f:fmt.pct,src:'book',get:c=>c.bk&&c.bk.n?c.bk.canc/c.bk.n:null},
+    noShow:{l:'No-shows',f:fmt.int,src:'book',get:c=>c.bk?c.bk.ns:null},
+    noShowPct:{l:'No-shows, % of booked',f:fmt.pct,src:'book',get:c=>c.bk&&c.bk.n?c.bk.ns/c.bk.n:null},
+    sameDay:{l:'Same-day bookings',f:fmt.int,src:'book',get:c=>c.bk?c.bk.same:null},
+    sameDayPct:{l:'Same-day bookings, % of booked',f:fmt.pct,src:'book',get:c=>c.bk&&c.bk.n?c.bk.same/c.bk.n:null},
+    noUser:{l:'Booked without a staff user',f:fmt.int,src:'book',get:c=>c.bk?c.bk.nouser:null},
+    ivUsed:{l:'IV capacity used',f:fmt.pct,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.booked/c.iv.bookable:null},
+    ivOpen:{l:'IV slots left open',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.open:null},
+    ivBlocked:{l:'IV slots blocked or on break',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.working?c.iv.blocked:null},
   };
   let trendSel=['claims'], trendGran='month';
   function trendData(gran){ const key=gran==='week'?'week':'month'; const payer=F.payer.get(), prov=F.provider.get(), visit=F.visit.get(); const dimOn=!!(payer||prov||visit);
@@ -2022,10 +2034,13 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     if(V&&!dimOn) Object.entries(V.days).forEach(([d,types])=>{ const x=gran==='week'?wkOf(d):d.slice(0,7); Object.entries(types).forEach(([t,v])=>{ if(apptKind==='all'||kindOf(t)===apptKind) ap[x]=(ap[x]||0)+v[0]; }); xs.add(x); });
     const ow={}; if(OW){ const pIdx=n=>D.dims.payer.indexOf(PAYER_GROUPS[n]||n); OW.cells.forEach(c=>{ if((payer&&!payer.has(pIdx(owName(c,'payer'))))||(prov&&!prov.has(D.dims.provider.indexOf(owName(c,'provider'))))||(visit&&!visit.has(D.dims.visit.indexOf(owName(c,'visit'))))||(apptKind!=='all'&&kindOf(owName(c,'visit'))!==apptKind)) return;
       const x=gran==='week'?c[0]:c[0].slice(0,7); const o=ow[x]=ow[x]||{un:0,ub:0}; if(c[owK.unlocked]) o.un+=c[owN]; if(c[owK.nocharge]&&!c[owK.cash]) o.ub+=c[owN]; }); }
+    const bkG={}, ivG={}; const vN=selNames('visit');
+    if(BK) BK.cells.forEach(c=>{ if(vN&&!vN.has(BK.types[c[2]])) return; const x=gran==='week'?wkOf(c[0]):c[0].slice(0,7); (bkG[x]=bkG[x]||[]).push(c); xs.add(x); });
+    if(CAP) CAP.cells.forEach(c=>{ if(c[0]>D.asOf||!/^IV/i.test(CAP.resources[c[1]])) return; const x=gran==='week'?wkOf(c[0]):c[0].slice(0,7); (ivG[x]=ivG[x]||[]).push(c); });
     const grp=apptKind==='all'?'a':'k:'+apptKind; const first=months[0]||'2025-07';
     let list=[...xs].filter(x=>x>=(gran==='week'?first+'-01':first)).sort(); if(gran==='week') list=list.slice(-26);
     return {dimOn, per:list.map(x=>({x, name:gran==='week'?fmt.weekLong(x):fmt.monthLong(x), short:gran==='week'?fmt.week(x):fmt.month(x), t:totals(g.get(x)||[]), pay:PAY?(pay[x]||0):null,
-      appts:V&&!dimOn?(ap[x]||0):null, seen:V&&!dimOn?((V.patients[x]||{})[grp]||0):null, un:OW?(ow[x]||{un:0}).un:null, ub:OW?(ow[x]||{ub:0}).ub:null}))}; }
+      appts:V&&!dimOn?(ap[x]||0):null, seen:V&&!dimOn?((V.patients[x]||{})[grp]||0):null, un:OW?(ow[x]||{un:0}).un:null, ub:OW?(ow[x]||{ub:0}).ub:null, bk:bkG[x]?bookAgg(bkG[x]):null, iv:ivG[x]?capAgg(ivG[x]):null}))}; }
   function trendChart(node, per, m, color){ const W=640,H=170,pad={l:8,r:64,t:14,b:26}; const iw=W-pad.l-pad.r, ih=H-pad.t-pad.b; const vals=per.map(p=>m.get(p)); const ok=vals.filter(v=>v!=null&&isFinite(v));
     if(ok.length<1){ node.append(h('div',{class:'empty',text:'No data for this figure with the filters chosen.'})); return; }
     const max=niceMax(Math.max(...ok,0.0001)); const X=i=>pad.l+(per.length>1?i*iw/(per.length-1):iw/2), Y=v=>pad.t+ih-(v/max)*ih;
@@ -2033,19 +2048,19 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     [0,0.5,1].forEach(f=>{ svg.append(h('line',{svg:1,x1:pad.l,x2:W-pad.r,y1:Y(max*f),y2:Y(max*f),stroke:css('--grid')||'#e7e2d8','stroke-width':1})); svg.append(h('text',{svg:1,x:W-pad.r+6,y:Y(max*f)+4,'font-size':10.5,fill:css('--muted'),text:m.f(max*f)})); });
     let d='', pen=false; vals.forEach((v,i)=>{ if(v==null||!isFinite(v)){ pen=false; return; } d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' '; pen=true; });
     svg.append(h('path',{svg:1,d,fill:'none',stroke:color,'stroke-width':2,'stroke-linejoin':'round'}));
-    const step=Math.ceil(per.length/10); per.forEach((p,i)=>{ if(i%step===0||i===per.length-1) svg.append(h('text',{svg:1,x:X(i),y:H-8,'text-anchor':i===per.length-1?'end':i===0?'start':'middle','font-size':10.5,fill:css('--muted'),text:p.short})); });
+    const step=Math.ceil(per.length/10); per.forEach((p,i)=>{ if((i%step===0&&per.length-1-i>=step*0.7)||i===per.length-1) svg.append(h('text',{svg:1,x:X(i),y:H-8,'text-anchor':i===per.length-1?'end':i===0?'start':'middle','font-size':10.5,fill:css('--muted'),text:p.short})); });
     vals.forEach((v,i)=>{ if(v==null||!isFinite(v)) return; const c=h('circle',{svg:1,cx:X(i),cy:Y(v),r:i===per.length-1?4:3,fill:color,stroke:css('--surface'),'stroke-width':1.5}); const prev=i?vals[i-1]:null; hoverable(c,per[i].name,[[m.l,m.f(v)],...(prev!=null&&isFinite(prev)&&prev?[['Change from the period before',(v>=prev?'+':'−')+fmt.pct(Math.abs(v-prev)/Math.abs(prev))]]:[])]); svg.append(c); });
     node.append(svg); }
   function openTrend(keys){ if(keys) trendSel=keys.slice(); const body=openPanel('Trend over time','Figures over time',el('scope').textContent.replace('Showing: ','Within: ').replace(/^Within: [^·]*·?/,'Every period · ').replace(/ · $/,''));
-    const draw=()=>{ body.innerHTML=''; const TD=trendData(trendGran); const per=TD.per;
+    const draw=()=>{ body.innerHTML=''; const TD=trendData(trendGran); const sel0=trendSel.filter(k=>TREND[k]); const i0=sel0.length?TD.per.findIndex(p=>sel0.some(k=>{ const v=TREND[k].get(p); return v!=null&&isFinite(v); })):0; const per=TD.per.slice(Math.max(0,i0));   // start where the chosen figures have data
       const bar=h('div',{style:'display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 6px'}); const seg=h('span',{class:'segx',role:'group','aria-label':'Step'}); [['month','Month by month'],['week','Week by week']].forEach(([v,n])=>{ const b=h('button',{type:'button',text:n,class:v===trendGran?'on':''}); b.onclick=()=>{ trendGran=v; draw(); }; seg.append(b); }); bar.append(seg); body.append(bar);
       body.append(h('p',{class:'hint',style:'margin:4px 0 8px',text:'Tick the figures to compare. Each one gets its own chart on the same time line, so figures in dollars, counts and ratios can be read together.'}));
-      const chips=h('div',{class:'trend-chips'}); Object.entries(TREND).forEach(([k,m])=>{ const off=(m.src==='sched'&&(TD.dimOn||!(D.visits&&D.visits.daily)))||(m.src==='pay'&&!PAY)||(m.src==='ow'&&!OW); const l=h('label',{class:'chip'+(trendSel.includes(k)?' on':'')+(off?' off':''),title:off?'Not available with a payer, provider or service chosen: the schedule report carries none of them':''}); const cb=h('input',{type:'checkbox'}); cb.checked=trendSel.includes(k); cb.disabled=off; cb.onchange=()=>{ trendSel=cb.checked?[...trendSel,k]:trendSel.filter(x=>x!==k); draw(); }; l.append(cb,document.createTextNode(m.l)); chips.append(l); }); body.append(chips);
+      const chips=h('div',{class:'trend-chips'}); Object.entries(TREND).forEach(([k,m])=>{ const off=(m.src==='sched'&&(TD.dimOn||!(D.visits&&D.visits.daily)))||(m.src==='pay'&&!PAY)||(m.src==='ow'&&!OW)||(m.src==='book'&&!BK)||(m.src==='cap'&&!CAP); const l=h('label',{class:'chip'+(trendSel.includes(k)?' on':'')+(off?' off':''),title:off?'Not available with a payer, provider or service chosen: the schedule report carries none of them':''}); const cb=h('input',{type:'checkbox'}); cb.checked=trendSel.includes(k); cb.disabled=off; cb.onchange=()=>{ trendSel=cb.checked?[...trendSel,k]:trendSel.filter(x=>x!==k); draw(); }; l.append(cb,document.createTextNode(m.l)); chips.append(l); }); body.append(chips);
       const pal=[css('--s1'),css('--s2'),css('--s3'),css('--s4'),css('--gold-2')]; const shown=trendSel.filter(k=>TREND[k]);
       if(!shown.length) body.append(h('div',{class:'empty',text:'Tick at least one figure.'}));
       shown.forEach((k,i)=>{ const m=TREND[k]; const box=h('div',{class:'trend-box'}); const last=per.length?m.get(per[per.length-1]):null; const hd=h('div',{class:'trend-head'}); hd.append(h('i',{class:'swatch',style:'background:'+pal[i%pal.length]}),h('strong',{text:m.l}),h('span',{text:last!=null&&isFinite(last)?' · '+per[per.length-1].name+': '+m.f(last):''})); box.append(hd); trendChart(box,per,m,pal[i%pal.length]); body.append(box); });
       if(shown.length&&per.length) table(section(body,'The figures behind the charts','Most recent first. The latest '+(trendGran==='week'?'week':'month')+' is still in progress.'),[{label:trendGran==='week'?'Week':'Month',key:'name'},...shown.map(k=>({label:TREND[k].l,num:1,render:p=>{ const v=TREND[k].get(p); return v==null||!isFinite(v)?'–':TREND[k].f(v); }}))],per.slice().reverse(),{all:trendGran==='month'});
-      noteBox(body,'<strong>How to read it.</strong> Claims, billed and collected are placed in the month or week of the <em>date of service</em>, so recent periods keep rising as notes are locked and insurers pay. “Collected in the period” places each payment in the month or week it was <em>paid</em>. Patients seen and appointments come from the schedule; ratios divide by the patients seen in that same period. These charts follow the payer, provider, service and service type chosen on the page, and always show every period.'); };
+      noteBox(body,'<strong>How to read it.</strong> Claims, billed and collected are placed in the month or week of the <em>date of service</em>, so recent periods keep rising as notes are locked and insurers pay. “Collected in the period” places each payment in the month or week it was <em>paid</em>. Patients seen and appointments come from the schedule; ratios divide by the patients seen in that same period. Booked, cancelled, no-shows and same-day bookings come from the schedule loaded since January 2026 and follow the service and service type; IV capacity counts half-hour slots in the IV rooms. These charts follow the payer, provider, service and service type chosen on the page, and always show every period.'); };
     draw(); }
 
   // ---------- Billing: where the open balance stands ----------
@@ -2207,15 +2222,15 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     scopeNote('bookScope','period, service type and service',[[!!(F.payer.get()||F.provider.get()),'payer and provider (the schedule report carries neither)']]);
     el('bookHint').textContent=`eCW schedule (report 13.07) by appointment date, loaded ${fmtD(new Date(BK.from+'T00:00:00'))} to ${fmtD(new Date(BK.to+'T00:00:00'))} · ${rangeLabel()}: ${fmt.int(T.n)} appointments booked.`+(r&&iso(r[0])<BK.from?' The period starts before the first day loaded, so earlier appointments are missing here.':'');
     el('bookKpis').dataset.src=SRC.sched;
-    const kp=[{l:'Appointments booked',v:fmt.int(T.n),d:`every status · ${fmt.int(T.later)} still to come or not checked in`},
-      {l:'Attended',v:fmt.int(T.att),d:`${share(T.att,T.n)} of what was booked`},
-      {l:'Cancelled',v:fmt.int(T.canc),d:`${share(T.canc,T.n)} of appointments booked · ${fmt.int(T.rs)} more were rescheduled`},
-      {l:'No-shows',v:fmt.int(T.ns),d:`${share(T.ns,T.n)} of appointments booked`},
-      {l:'Same-day bookings',v:fmt.int(T.same),d:`${share(T.same,T.n)} of appointments were booked on the day itself (eCW’s same-day flag)`},
-      {l:'Booked without a staff user',v:fmt.int(T.nouser),d:`${share(T.nouser,T.n)} of appointments carry no staff user as creator: to confirm that these are the online bookings`}];
-    if(seen!=null) kp.push({l:'Unique patients',v:fmt.int(seen),d:`individuals seen · ${(T.att/Math.max(1,seen)).toFixed(1)} attended appointments per patient`});
+    const kp=[{trend:'booked',l:'Appointments booked',v:fmt.int(T.n),d:`every status · ${fmt.int(T.later)} still to come or not checked in`},
+      {trend:'attended',l:'Attended',v:fmt.int(T.att),d:`${share(T.att,T.n)} of what was booked`},
+      {trend:'cancelPct',l:'Cancelled',v:fmt.int(T.canc),d:`${share(T.canc,T.n)} of appointments booked · ${fmt.int(T.rs)} more were rescheduled`},
+      {trend:'noShowPct',l:'No-shows',v:fmt.int(T.ns),d:`${share(T.ns,T.n)} of appointments booked`},
+      {trend:'sameDayPct',l:'Same-day bookings',v:fmt.int(T.same),d:`${share(T.same,T.n)} of appointments were booked on the day itself (eCW’s same-day flag)`},
+      {trend:'noUser',l:'Booked without a staff user',v:fmt.int(T.nouser),d:`${share(T.nouser,T.n)} of appointments carry no staff user as creator: to confirm that these are the online bookings`}];
+    if(seen!=null) kp.push({trend:'seen',l:'Unique patients',v:fmt.int(seen),d:`individuals seen · ${(T.att/Math.max(1,seen)).toFixed(1)} attended appointments per patient`});
     if(V&&V.active) kp.push({l:'Active patients',v:fmt.int(V.active.count),d:`seen in the last ${V.active.days} days (to ${fmtD(new Date(V.active.to+'T00:00:00'))})`});
-    const iv=capAgg(capCells().filter(c=>/^IV/i.test(CAP.resources[c[1]]))); if(CAP&&iv.bookable) kp.push({l:'IV capacity used',v:share(iv.booked,iv.bookable),d:`${fmt.int(iv.booked)} of ${fmt.int(iv.bookable)} half-hour IV slots booked · ${fmt.int(iv.open)} left open · ${fmt.int(iv.blocked)} blocked or on break`,src:'eCW report 13.04 (available slots)'});
+    const iv=capAgg(capCells().filter(c=>/^IV/i.test(CAP.resources[c[1]]))); if(CAP&&iv.bookable) kp.push({trend:'ivUsed',l:'IV capacity used',v:share(iv.booked,iv.bookable),d:`${fmt.int(iv.booked)} of ${fmt.int(iv.bookable)} half-hour IV slots booked · ${fmt.int(iv.open)} left open · ${fmt.int(iv.blocked)} blocked or on break`,src:'eCW report 13.04 (available slots)'});
     tiles(el('bookKpis'),kp);
     const g={}; cs.forEach(c=>{ (g[c[2]]=g[c[2]]||[]).push(c); }); const rows=Object.entries(g).map(([i,x])=>({name:BK.types[i],...bookAgg(x)})).sort((a,b)=>b.n-a.n);
     const nm=k=>({num:1,render:x=>x[k]?fmt.int(x[k]):'–'}); const pc=(k,cls)=>({num:1,render:x=>x[k]?h('span',{class:x._class||x.n<10?'':'pill '+(x[k]/x.n>0.25?cls:''),text:share(x[k],x.n)}):'–'});

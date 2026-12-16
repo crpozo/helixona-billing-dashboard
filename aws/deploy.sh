@@ -185,11 +185,13 @@ printf '{"commit": "%s", "deployed": "%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H
 echo "   version $VERSION"
 # The eCW figures are refreshed inside AWS every night (the download from eBO). The repository's copy (totals only, no
 # patient detail) is published only when it is newer than what the bucket has, so a deployment never turns the data back.
-as_of() { python3 -c 'import json, sys; s = open(sys.argv[1], encoding="utf-8").read(); print(json.loads(s[s.index("{"):s.rindex("}") + 1]).get("asOf") or "")' "$1" 2>/dev/null || true; }
+# How fresh a data.js is: the newest date any of its reports was read, then the day it was built. The nightly download refreshes the reports
+# one by one, so the claims date alone can hide a newer file in the bucket.
+as_of() { python3 -c 'import json, sys; s = open(sys.argv[1], encoding="utf-8").read(); d = json.loads(s[s.index("{"):s.rindex("}") + 1]); v = d.get("visits") or {}; print(max(str(x or "") for x in [d.get("asOf"), (d.get("aging") or {}).get("asOf"), v.get("asOf"), (d.get("denials") or {}).get("asOf"), (d.get("payments") or {}).get("asOf"), (v.get("booking") or {}).get("to")]) + " " + str(d.get("generated") or ""))' "$1" 2>/dev/null || true; }
 if [ -f data.js ]; then
   aws s3 cp --quiet "s3://$BUCKET/site/data.js" build/live_data.js 2>/dev/null || rm -f build/live_data.js
   MINE=$(as_of data.js); LIVE=$(as_of build/live_data.js)
-  if [ ! -f build/live_data.js ] || [ -z "$LIVE" ] || [[ ! "$MINE" < "$LIVE" ]]; then
+  if [ ! -f build/live_data.js ] || [ -z "$LIVE" ] || [[ "$MINE" > "$LIVE" ]]; then
     aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store data.js "s3://$BUCKET/site/data.js"; echo "   data.js: published from the repository (as of ${MINE:-unknown})"
   else echo "   data.js: kept the one already in the bucket (as of $LIVE; the repository has ${MINE:-none})"; fi
   rm -f build/live_data.js
