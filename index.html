@@ -472,6 +472,16 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     </div>
     <div class="pl" id="qbBalanceTable" style="margin-top:12px"></div>
   </section>
+  <section class="card section" id="qbDepSection" data-basis="none" data-tab="finance" hidden>
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">QuickBooks</div><h2>Deposits against income, month by month</h2><p class="hint" id="qbDepHint"></p></div>
+    </div>
+    <div id="qbDepTable" style="margin-top:12px"></div>
+    <h3 style="margin:24px 0 4px;font-size:16px;font-weight:600">Insurance income by insurer, as QuickBooks has it</h3>
+    <p class="hint" style="margin:2px 0 10px" id="qbDepPayHint"></p>
+    <div id="qbDepPayers"></div>
+    <div class="note" id="qbDepNote"></div>
+  </section>
   <section class="card section" id="qbArSection" data-basis="none" data-tab="finance" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">QuickBooks</div><h2>Money insurance companies owe, by how late it is</h2><p class="hint" id="qbArHint"></p></div>
@@ -1563,14 +1573,14 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const say=r=>h('span',{style:'font-size:12.5px;color:var(--ink-2);display:block;min-width:230px;max-width:520px;white-space:normal;line-height:1.45',text:r.reading});
     // the clinic's own layout: one line per insurer, the same money in each system side by side
     const QP=(window.FINANCE_DATA||{}).incomeByPayer||null; const keepQ=monthIn(activeRange());
-    const qb=r=>{ if(!QP) return null; const pick=n=>(QP.rows[n]||[]).reduce((a,v,ix)=>a+(keepQ(QP.months[ix])?v:0),0); return r.name==='All insurers'?Object.keys(QP.rows).reduce((a,n)=>a+pick(n),0):r.name==='Other insurers'?Object.keys(QP.rows).filter(n=>!FAMS.includes(n)).reduce((a,n)=>a+pick(n),0):pick(r.name); };
+    const qb=r=>{ if(!QP) return null; const pick=n=>(QP.rows[n]||[]).reduce((a,v,ix)=>a+(keepQ(QP.months[ix])?v:0),0); return r.name==='All insurers'?Object.keys(QP.rows).reduce((a,n)=>a+pick(n),0)+(QP.unassigned||[]).reduce((a,v,ix)=>a+(keepQ(QP.months[ix])?v:0),0):r.name==='Other insurers'?Object.keys(QP.rows).filter(n=>!FAMS.includes(n)).reduce((a,n)=>a+pick(n),0):pick(r.name); };
     const ORDER=['Anthem Blue Cross / Blue Cross CA','Blue Shield of California','Aetna','United / UMR','Cigna','Medicare Part B (Noridian)','Other insurers','All insurers'];
     const main=out.filter(o=>o.e!=null&&!o.name.startsWith('Patients')).sort((a,b)=>ORDER.indexOf(a.name)-ORDER.indexOf(b.name));
     const diff=r=>{ const d=r.b+r.s-r.e, ok=Math.abs(d)<=tol(r.e,r.b+r.s); return h('span',{class:'pill '+(ok?'good':'warn'),style:'white-space:nowrap;font-weight:600',text:(d>0?'+':'')+fmt.usd(d)}); };
     table(el('recon'), [{label:'Reconciliation',render:r=>h('span',{style:'white-space:normal;display:block;min-width:150px',text:r.name})},
       {label:'Bank',sub:'transfers on the statement + checks deposited',num:1,render:r=>fmt.usd(r.b+r.s)},
       {label:'Check tracker',sub:'paper checks scanned in SharePoint',num:1,render:r=>r.s?fmt.usd(r.s):'–'},
-      {label:'QuickBooks',sub:QP?'income recorded for the insurer':'not split by insurer yet',num:1,render:r=>{ const v=qb(r); return v==null?'–':fmt.usd(v); }},
+      {label:'QuickBooks',sub:QP?(QP.unassigned?'deposits with the insurer written on them · paper checks carry no insurer, so they count only in “All insurers”':'income recorded for the insurer'):'not split by insurer yet',num:1,render:r=>{ const v=qb(r); return v==null?'–':fmt.usd(v); }},
       {label:'eCW',sub:'payments posted on claims (361.05)',num:1,render:r=>fmt.usd(r.e)},
       {label:'Difference bank to eCW',sub:'bank − eCW',num:1,render:diff},
       {label:'What to do',render:say}], main, {onRow:openRecon,all:1});
@@ -2321,6 +2331,20 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       table(box,[{label:'Line',render:r=>h('span',{style:'white-space:normal',text:r.name})},{label:'Year to date',num:1,render:r=>r.total?h('strong',{text:fmt.usd(r.value)}):fmt.usd(r.value)},{label:'Of income',num:1,render:r=>base?fmt.pct(Math.abs(r.value)/base):'–'}],Y.lines.map(L=>({...L,_class:L.total?'total':''})),{all:1}); }
     const QN=Q&&Q.notes; el('qbNotes').hidden=!(QN&&QN.length); el('qbNotes').innerHTML='';
     if(QN&&QN.length){ el('qbNotes').append(h('strong',{text:'Reading the books.'})); const ul=h('ul'); QN.forEach(([t,d])=>{ const li=h('li'); li.append(h('strong',{text:t+' '}),d); ul.append(li); }); el('qbNotes').append(ul); }
+    // deposits recorded in QuickBooks against the income on its profit and loss, and insurance income by insurer
+    const QD=Q&&Q.deposits, QI=Q&&Q.incomeByPayer; el('qbDepSection').hidden=!(QD&&Q.plIncome);
+    if(QD&&Q.plIncome){ const ok=QD.months.map(keepM); const per=QD.months.map((m,i)=>({i,name:fmt.monthLong(m)})).filter(p=>ok[p.i]); const sumOf=(v,ps)=>ps.reduce((a,p)=>a+v[p.i],0);
+      const notInc=QD.months.map((_,i)=>QD.kinds.filter(k=>!k.income).reduce((a,k)=>a+k.values[i],0)); const timing=QD.months.map((_,i)=>Q.plIncome[i]-(QD.total[i]-notInc[i]));
+      const L=(name,v,cl,neg)=>({name,_class:cl,get:p=>neg?-v[p.i]:v[p.i],fmt:x=>Math.abs(x)<0.5?'–':fmt.usd(x),total:ps=>fmt.usd((neg?-1:1)*sumOf(v,ps))});
+      pivot(el('qbDepTable'),'Deposits recorded in QuickBooks',per,[...QD.kinds.map(k=>L(k.name,k.values)),L('Total deposits',QD.total,'total'),L('Less: deposits that are not income (loan, transfers, refunds)',notInc,'',1),
+        L('Gift cards and other journal entries (income booked in a different month than the deposit)',timing),L('Income on the profit and loss',Q.plIncome,'total'),L('Difference: deposits − income',QD.months.map((_,i)=>QD.total[i]-Q.plIncome[i]))],{empty:'No months in this period.'});
+      const tw=QD.enteredTwice.reduce((a,b)=>a+b,0);
+      el('qbDepHint').textContent=`From the QuickBooks “Deposit Detail” and “Profit and Loss” reports exported ${QD.asOf}. Every deposit of the year is in one bank account. Last deposit recorded: ${QD.lastDeposit}${QD.lastMonthReconciled?' · reconciled through '+fmt.monthLong(QD.lastMonthReconciled):''}. Follows the Period filter by month.`;
+      if(QI){ const rows=Object.keys(QI.rows).map(n=>({name:n,v:sumOf(QI.rows[n],per)})).sort((a,b)=>b.v-a.v); const un=sumOf(QI.unassigned,per), ins=sumOf(Q.plInsurance,per), named=rows.reduce((a,r)=>a+r.v,0);
+        table(el('qbDepPayers'),[{label:'Insurer written on the deposit',render:r=>h('span',{style:'white-space:normal',text:r.name})},{label:'Amount',num:1,render:r=>r._class==='total'?h('strong',{text:fmt.usd(r.v)}):fmt.usd(r.v)},{label:'Of insurance revenue',num:1,render:r=>fmt.pct(ins?r.v/ins:NaN)},{label:'',render:r=>r._class?'':inlineBar(Math.abs(r.v),Math.max(1,ins),r.warn?'':'c')}],
+          [...rows,{name:'Check deposits with no insurer recorded',v:un,warn:1},{name:'Other entries in account 4010 (adjustments, deposits with several lines)',v:ins-named-un,_class:'other'},{name:'Insurance revenue on the profit and loss (4010)',v:ins,_class:'total'}],{all:1});
+        el('qbDepPayHint').textContent=`${fmt.pct(ins?un/ins:NaN)} of the insurance revenue in this period has no insurer in QuickBooks: it arrived as paper checks deposited together. That is why the QuickBooks column of the reconciliation cannot be compared insurer by insurer.`; }
+      el('qbDepNote').innerHTML=`<strong>How to read it.</strong> Deposits and income are not the same thing: a loan or a transfer between companies is a deposit but not income, and gift card money is deposited when the card is sold but counted as income when it is redeemed. The line “Gift cards and other journal entries” is what remains after taking out the deposits that are not income; over a year it should be close to zero.`+(tw>0.5?` <strong>To correct:</strong> ${fmt.usd(tw)} of deposits (a loan and transfers) is entered twice in QuickBooks, one copy cleared and one uncleared; the uncleared copies are left out of these totals.`:''); }
     const BS=Q&&Q.balanceSheet, AR=Q&&Q.arAging;
     el('qbBalanceSection').hidden=!BS; el('qbArSection').hidden=!AR;
     if(BS){ plTable(el('qbBalanceTable'),BS,finGran,finMode,keepM);
