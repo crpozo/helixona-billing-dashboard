@@ -179,6 +179,16 @@ tr.total td{font-weight:600;border-top:2px solid var(--axis)}
 .btn-sm:hover{border-color:var(--gold)}
 tr.clickable{cursor:pointer}
 .trend-btn{font:inherit;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;margin-top:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--axis);background:transparent;color:var(--ink-2);cursor:pointer}
+.trend-picker{border:1px solid var(--line,#e7e2d8);border-radius:16px;margin:14px 0 22px;overflow:hidden;background:var(--surface)}
+.trend-picker-top{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line,#e7e2d8)}
+.trend-picker-top strong{font-size:15px}.trend-picker-top .hint{margin:0}
+.trend-clear{margin-left:auto;font:inherit;font-size:12px;border:0;background:none;color:var(--ink-2);text-decoration:underline;cursor:pointer}
+.trend-group{display:grid;grid-template-columns:190px 1fr;gap:18px;padding:16px 20px;align-items:start}
+.trend-group+.trend-group{border-top:1px solid var(--line,#e7e2d8)}
+.trend-group-l strong{display:block;font-size:13.5px}.trend-group-l span{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.35}
+.trend-group .trend-chips{margin:0;gap:10px 10px}
+.trend-box{margin-top:18px}
+@media (max-width:720px){.trend-group{grid-template-columns:1fr;gap:10px}}
 .trend-btn:hover,.trend-btn:focus-visible{border-color:var(--gold);color:var(--ink);outline:none}
 .trend-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .trend-chips .chip{display:inline-flex;gap:7px;align-items:center;font-size:13px;padding:7px 12px;border:1px solid var(--axis);border-radius:999px;cursor:pointer;background:var(--surface)}
@@ -2054,8 +2064,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   function openTrend(keys){ if(keys) trendSel=keys.slice(); const body=openPanel('Trend over time','Figures over time',el('scope').textContent.replace('Showing: ','Within: ').replace(/^Within: [^·]*·?/,'Every period · ').replace(/ · $/,''));
     const draw=()=>{ body.innerHTML=''; const TD=trendData(trendGran); const sel0=trendSel.filter(k=>TREND[k]); const i0=sel0.length?TD.per.findIndex(p=>sel0.some(k=>{ const v=TREND[k].get(p); return v!=null&&isFinite(v); })):0; const per=TD.per.slice(Math.max(0,i0));   // start where the chosen figures have data
       const bar=h('div',{style:'display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 6px'}); const seg=h('span',{class:'segx',role:'group','aria-label':'Step'}); [['month','Month by month'],['week','Week by week']].forEach(([v,n])=>{ const b=h('button',{type:'button',text:n,class:v===trendGran?'on':''}); b.onclick=()=>{ trendGran=v; draw(); }; seg.append(b); }); bar.append(seg); body.append(bar);
-      body.append(h('p',{class:'hint',style:'margin:4px 0 8px',text:'Tick the figures to compare. Each one gets its own chart on the same time line, so figures in dollars, counts and ratios can be read together.'}));
-      const chips=h('div',{class:'trend-chips'}); Object.entries(TREND).forEach(([k,m])=>{ const off=(m.src==='sched'&&(TD.dimOn||!(D.visits&&D.visits.daily)))||(m.src==='pay'&&!PAY)||(m.src==='ow'&&!OW)||(m.src==='book'&&!BK)||(m.src==='cap'&&!CAP); const l=h('label',{class:'chip'+(trendSel.includes(k)?' on':'')+(off?' off':''),title:off?'Not available with a payer, provider or service chosen: the schedule report carries none of them':''}); const cb=h('input',{type:'checkbox'}); cb.checked=trendSel.includes(k); cb.disabled=off; cb.onchange=()=>{ trendSel=cb.checked?[...trendSel,k]:trendSel.filter(x=>x!==k); draw(); }; l.append(cb,document.createTextNode(m.l)); chips.append(l); }); body.append(chips);
+      const GROUPS=[['Billing',['claims','pay'],'Claims and money'],['Patients and visits',['sched'],'People seen and how often'],['Work waiting',['ow'],'Notes to lock, charges to enter'],['Appointments',['book'],'What was booked and what happened to it'],['IV capacity',['cap'],'Half-hour slots in the IV rooms']];
+      const picker=h('div',{class:'trend-picker'}); const top=h('div',{class:'trend-picker-top'}); top.append(h('strong',{text:'Figures to compare'}),h('span',{class:'hint',text:trendSel.length+' selected · each one gets its own chart on the same time line'})); if(trendSel.length){ const cl=h('button',{type:'button',class:'trend-clear',text:'Clear all'}); cl.onclick=()=>{ trendSel=[]; draw(); }; top.append(cl); } picker.append(top);
+      GROUPS.forEach(([name,srcs,sub])=>{ const items=Object.entries(TREND).filter(([k,m])=>srcs.includes(m.src)); if(!items.length) return; const row=h('div',{class:'trend-group'}); const lab=h('div',{class:'trend-group-l'}); lab.append(h('strong',{text:name}),h('span',{text:sub})); const chips=h('div',{class:'trend-chips'});
+        items.forEach(([k,m])=>{ const off=(m.src==='sched'&&(TD.dimOn||!(D.visits&&D.visits.daily)))||(m.src==='pay'&&!PAY)||(m.src==='ow'&&!OW)||(m.src==='book'&&!BK)||(m.src==='cap'&&!CAP); const l=h('label',{class:'chip'+(trendSel.includes(k)?' on':'')+(off?' off':''),title:off?'Not available with a payer, provider or service chosen: the schedule report carries none of them':''}); const cb=h('input',{type:'checkbox'}); cb.checked=trendSel.includes(k); cb.disabled=off; cb.onchange=()=>{ trendSel=cb.checked?[...trendSel,k]:trendSel.filter(x=>x!==k); draw(); }; l.append(cb,document.createTextNode(m.l)); chips.append(l); });
+        row.append(lab,chips); picker.append(row); }); body.append(picker);
       const pal=[css('--s1'),css('--s2'),css('--s3'),css('--s4'),css('--gold-2')]; const shown=trendSel.filter(k=>TREND[k]);
       if(!shown.length) body.append(h('div',{class:'empty',text:'Tick at least one figure.'}));
       shown.forEach((k,i)=>{ const m=TREND[k]; const box=h('div',{class:'trend-box'}); const last=per.length?m.get(per[per.length-1]):null; const hd=h('div',{class:'trend-head'}); hd.append(h('i',{class:'swatch',style:'background:'+pal[i%pal.length]}),h('strong',{text:m.l}),h('span',{text:last!=null&&isFinite(last)?' · '+per[per.length-1].name+': '+m.f(last):''})); box.append(hd); trendChart(box,per,m,pal[i%pal.length]); body.append(box); });
