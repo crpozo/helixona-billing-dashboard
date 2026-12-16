@@ -38,6 +38,12 @@ BUCKETS = ["0 - 30 Days", "31 - 60 Days", "61 - 90 Days", "91 - 120 Days", "121 
            "211 - 240 Days", "241 - 270 Days", "271 - 300 Days", "301 - 330 Days", "331 - 360 Days", "> 360 Days", "Claims Not Submitted"]
 
 
+# Every visit status eBO offers in 13.04 (Dec 15, 2026). "Block" is the red "do not book" entry on the schedule.
+SLOT_STATUSES = ["CANC", "R/S", "N/S", "ANSPH", "ARR", "CANCFEE", "CANCPHONE", "CANCSMS", "CHK", "CONFPHONE", "CONFSMS", "FAILEDMSG", "IV Comp", "IV in Serv",
+                 "IV in sess", "IV Locked", "LAB", "N/A", "PAID", "PEN", "PEN_CHKIN", "PEN_PAY", "QR_ARR", "REF", "RSPHONE", "VOICEMSG"]
+SLOT_BASE = [("Report Type", "Detail"), ("visittype", "Search By Duration"), ("duration", "30"), ("userule", "1"), ("slotcount", "500"), ("g1", "Provider/Resource")]
+
+
 def reports(today, start="2021-01-01"):
     """What is asked of eBO. `range`: the period, asked for in pieces; `whole`: one request, with these fixed dates."""
     return {
@@ -64,6 +70,20 @@ def reports(today, start="2021-01-01"):
         "visits_daily": {"id": "i18E382EF36654DE48AA464B53585EC33", "range": (start, today), "params": VISIT_BASE
                          + multi("count", ["Visit Count", "Recurring Visits (Visits requiring follow-up)", "Locked Visits", "Unlocked Visits", "Marked Done Visits"])
                          + groups(["Appointment Date", "Visit Status", "Visit Type", "Patient Name"], 6)},
+        # every payment posted in eCW with its own dates, so money can be counted by the day it was paid and not only by the date of service
+        "payments": {"id": "i99DB750D958B4A9DA2BD6C9A70C050D1", "range": (start, today), "params":
+                     [("filter_charges", "Service Date"), ("tran_type", "Unassociated")] + groups(["Payer Name", "Visit Type"], 4, 3)},
+        # who was booked where: one line per day, room or provider, type, status, booked the same day or not, and who created it. No patient.
+        "schedule": {"id": "i18E382EF36654DE48AA464B53585EC33", "range": (max(start, "2026-01-01"), today), "params": VISIT_BASE + [("count", "Visit Count")]
+                     + groups(["Appointment Date", "Resource Provider", "Visit Type", "Visit Status", "Same Day Visit", "Created By / User"], 6)},
+        # half-hour slots per room or provider, asked three ways: every appointment and block ignored (working time), appointments ignored
+        # (working time without the blocks), and only cancelled, rescheduled and no-show ignored (what was really left open)
+        # eBO answers this one quickly only for short periods: one week per request, the last four weeks and the next two every night
+        # (the days already stored stay in the dashboard data). ECW_SLOTS_DAYS loads further back, by hand.
+        "slots": {"id": "i9502A35F59134A39AF25434BCCB311B0", "piece_days": 7, "params": SLOT_BASE,
+                  "range": (max(start, _day(today, -int(os.environ.get("ECW_SLOTS_DAYS", "28")))), _day(today, 14)),
+                  "variants": {"working": multi("ExcludeVisitStatus", SLOT_STATUSES + ["Block"]), "bookable": multi("ExcludeVisitStatus", SLOT_STATUSES),
+                               "open": multi("ExcludeVisitStatus", ["CANC", "R/S", "N/S"])}},
     }
 
 
@@ -128,26 +148,30 @@ class Session:
 
 
 def download(session, spec, workers=3, piece_days=92, log=print, name="report"):
-    """The whole report as one text, with what was asked. A period is asked for in pieces, a few at a time."""
+    """The whole report as one text, with what was asked. A period is asked for in pieces, a few at a time.
+    A report with `variants` is asked once per variant; each line then starts with the variant's name (column "Variant")."""
     t0 = time.time()
-    todo = pieces(spec["range"][0], spec["range"][1], piece_days) if spec.get("range") else [None]
+    spans = pieces(spec["range"][0], spec["range"][1], spec.get("piece_days", piece_days)) if spec.get("range") else [None]
+    variants = spec.get("variants") or {"": []}
+    todo = [(v, pc) for v in variants for pc in spans]
     done, header = {}, None
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         while todo:
             batch, todo = todo, []
-            asked = {pool.submit(session.report, spec["id"], (dates(*pc) if pc else []) + spec["params"]): pc for pc in batch}
+            asked = {pool.submit(session.report, spec["id"], (dates(*pc) if pc else []) + spec["params"] + variants[v]): (v, pc) for v, pc in batch}
             for f in concurrent.futures.as_completed(asked):
-                pc = asked[f]; text = f.result()
+                v, pc = asked[f]; text = f.result()
                 if text is None:
                     if not pc or _span(*pc) < 2: raise EcwError(f"eBO took too long to answer for {name}")
-                    mid = _day(pc[0], _span(*pc) // 2); todo += [(pc[0], mid), (_day(mid, 1), pc[1])]
+                    mid = _day(pc[0], _span(*pc) // 2); todo += [(v, (pc[0], mid)), (v, (_day(mid, 1), pc[1]))]
                     log(f"{name}: {pc[0]}..{pc[1]} was too slow, asking for it in two halves"); continue
                 lines = [l for l in text.splitlines() if l]
                 if not lines: raise EcwError(f"eBO returned an empty answer for {name}")
                 if header is None: header = lines[0]
                 if lines[0] != header: raise EcwError(f"the columns of {name} changed between two periods")
-                done[pc or ("", "")] = lines[1:]
+                done[(v,) + (pc or ("", ""))] = [v + "\t" + l for l in lines[1:]] if v else lines[1:]
     rows = [l for k in sorted(done) for l in done[k]]
+    if spec.get("variants"): header = "Variant\t" + header
     info = {"rows": len(rows), "pieces": len(done), "seconds": round(time.time() - t0), "from": (spec.get("range") or (None, None))[0], "to": (spec.get("range") or (None, None))[1]}
     log(f"{name}: {json.dumps(info)}")
     return header + "\n" + "\n".join(rows) + "\n", info

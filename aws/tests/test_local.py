@@ -846,7 +846,7 @@ class PipelineTests(Base):
         self.addCleanup(lambda: setattr(self.pipe.boto3, "client", real))
         class Ctx: invoked_function_arn = "arn:aws:lambda:us-west-2:000000000000:function:helixona-dashboard-pipeline"
         out = self.pipe.handler({"mode": "ecw"}, Ctx())
-        self.assertEqual(out["started"], ["claims", "aging", "denials", "visits", "visits_daily"])
+        self.assertEqual(out["started"], ["claims", "aging", "denials", "visits", "visits_daily", "payments", "schedule", "slots"])
         self.assertEqual([p for _, _, p in started], [{"mode": "ecw-report", "report": n} for n in out["started"]])
         self.assertTrue(all(kind == "Event" for _, kind, _ in started))
 

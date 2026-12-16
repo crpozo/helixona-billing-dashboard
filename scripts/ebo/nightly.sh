@@ -10,14 +10,14 @@ TODAY=$(TZ=America/Los_Angeles date +%F)
 export TZ=America/Los_Angeles
 
 python3 aws/pipeline/ecw.py "$OUT"
-for f in claims aging visits visits_daily denials; do
+for f in claims aging visits visits_daily denials payments schedule slots; do
   [ "$(wc -l < "$OUT/$f.csv")" -gt 50 ] || { echo "The $f report came back empty; nothing was published."; exit 1; }
 done
 
 cp data.js "$OUT/before.js"; cp data.js "$OUT/data.js"
 python3 scripts/build_data.py "$OUT/claims.csv" --aging "$OUT/aging.csv" --visits "$OUT/visits.csv" \
   --visits-daily "$OUT/visits_daily.csv" --visits-daily-span "2021-01-01..$TODAY" \
-  --denials "$OUT/denials.csv" --reports-as-of "$TODAY" --out "$OUT/data.js"
+  --denials "$OUT/denials.csv" --payments "$OUT/payments.csv" --schedule "$OUT/schedule.csv" --slots "$OUT/slots.csv" --reports-as-of "$TODAY" --out "$OUT/data.js"
 
 # refuse to publish a build that lost data compared with what is live
 python3 - "$OUT/before.js" "$OUT/data.js" <<'PY'

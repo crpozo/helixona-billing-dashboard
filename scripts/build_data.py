@@ -261,6 +261,85 @@ def visits_range(path):
     return {"from": d0, "to": d1, "range": True, "byType": {k: v for k, v in sorted(d.items())},
             "patients": {k: len(v) for k, v in sorted(who.items())}}      # individuals attended: all, per kind, per visit type
 
+RESOURCE_ALIAS = {"ADr. Thomas Bakman": "Bakman, Thomas"}      # eCW has the same person twice: once as a provider, once as a resource
+
+
+def resource_label(s):
+    """'IV - 3,  ' -> 'IV-3'; 'EBOO - 1' -> 'EBOO-1'. People keep their name."""
+    s = clean(s); s = re.sub(r"\s+-\s+(\d+)$", r"-\1", s)
+    return RESOURCE_ALIAS.get(s, s)
+
+
+def _iso(v):
+    return v.date().isoformat() if isinstance(v, datetime.datetime) else v.isoformat() if isinstance(v, datetime.date) else str(v)[:10] if v and _DATE.match(str(v)) else None
+
+
+def build_booking(path):
+    """13.07 grouped by appointment date, resource, visit type, visit status, same-day flag and the user who created it.
+    One line per day x room or provider x type x status x booked the same day x created without a staff user. No patient."""
+    rows = first_rows(path); H = [clean(x) if x is not None else "" for x in rows[0]]
+    dt, rs, vt, st, sd, cb, n = (H.index(x) for x in ("Appointment Date", "Resource Provider", "Visit Type", "Visit Status", "Same Day Visit", "Created By / User", "Visit Count"))
+    dims = {k: {} for k in ("resource", "type", "status")}; kind = {}
+    def idx(d, v): return dims[d].setdefault(v, len(dims[d]))
+    cells = collections.defaultdict(int)
+    for r in rows[1:]:
+        if not r or len(r) <= n: continue
+        day = _iso(r[dt])
+        if not day or not r[n] or not r[st] or not r[vt]: continue
+        code = clean(r[st]).split(" : ")[0]; label = status_label(r[st])
+        kind[label] = "cancelled" if code.startswith("CANC") else "noShow" if code == "N/S" else "rescheduled" if code == "R/S" else "kept"
+        who = clean(r[cb] or "")
+        cells[(day, idx("resource", resource_label(r[rs] or "No resource")), idx("type", visit_label(r[vt])), idx("status", label),
+               1 if clean(r[sd] or "") == "Yes" else 0, 1 if (not who or who.lower().startswith("unknown")) else 0)] += int(r[n])
+    if not cells: raise SystemExit(f"{path}: no appointments found")
+    days = sorted(k[0] for k in cells)
+    return {"from": days[0], "to": days[-1], "resources": list(dims["resource"]), "types": list(dims["type"]), "statuses": list(dims["status"]),
+            "statusKind": [kind[x] for x in dims["status"]], "keys": ["day", "resource", "type", "status", "sameDay", "noUser"],
+            "cells": [list(k) + [v] for k, v in sorted(cells.items())]}
+
+
+def build_payments(path):
+    """361.03 (payments at claim level), one line per payment. Added up by the week and month of the payment date
+    (the posted date when eCW has no payment date), payer, provider and service. No patient, claim or check number is kept."""
+    rows = first_rows(path); H = [clean(x) if x is not None else "" for x in rows[0]]
+    c = {k: H.index(k) for k in ("Payment Date", "Payment Posted Date", "Appointment Provider", "Payment", "Payer Payment", "Patient Payment")}
+    payer, visit = H.index("Payer Name"), H.index("Visit Type")
+    dims = {k: {} for k in ("payer", "provider", "visit")}
+    def idx(d, v): return dims[d].setdefault(v, len(dims[d]))
+    cells = collections.defaultdict(lambda: [0, 0.0, 0.0]); last = None
+    for r in rows[1:]:
+        if not r or len(r) <= c["Patient Payment"] or not isinstance(r[c["Payment"]], (int, float)): continue
+        day = _iso(r[c["Payment Date"]]) or _iso(r[c["Payment Posted Date"]])
+        if not day: continue
+        d = datetime.date.fromisoformat(day); last = max(last or day, day)
+        q = cells[(day[:7], (d - datetime.timedelta(days=d.weekday())).isoformat(), idx("payer", clean(r[payer] or "No payer")),
+                   idx("provider", clean(r[c["Appointment Provider"]] or "No provider")), idx("visit", visit_label(r[visit] or "No Visit Type")))]
+        q[0] += 1; q[1] += r[c["Payer Payment"]] or 0; q[2] += r[c["Patient Payment"]] or 0
+    if not cells: raise SystemExit(f"{path}: no payments found")
+    return {"to": last, "dims": {k: list(v) for k, v in dims.items()}, "keys": ["month", "week", "payer", "provider", "visit"], "measures": ["payments", "payer", "patient"],
+            "cells": [list(k) + [v[0], round(v[1], 2), round(v[2], 2)] for k, v in sorted(cells.items())]}
+
+
+def build_capacity(path, before=None):
+    """13.04 (available slots, 30 minutes) asked three ways by the nightly download: 'working' (every appointment and block ignored),
+    'bookable' (appointments ignored, blocks kept) and 'open' (what was really left free). One line per day x room or provider."""
+    rows = first_rows(path); H = [clean(x) if x is not None else "" for x in rows[0]]
+    v, rs, dt = H.index("Variant"), H.index("Provider/Resource"), H.index("Date")
+    res = {}; cells = collections.defaultdict(lambda: [0, 0, 0]); col = {"working": 0, "bookable": 1, "open": 2}
+    for r in rows[1:]:
+        if not r or len(r) <= dt or r[v] not in col: continue
+        day = _iso(r[dt])
+        if not day or not r[rs]: continue
+        cells[(day, res.setdefault(resource_label(r[rs]), len(res)))][col[r[v]]] += 1
+    if not cells: raise SystemExit(f"{path}: no slots found")
+    # The nightly download covers a few weeks: days stored before and not in this file are kept.
+    new_days = {k[0] for k in cells}
+    for c in (before or {}).get("cells", []):
+        if c[0] not in new_days: cells[(c[0], res.setdefault(before["resources"][c[1]], len(res)))] = list(c[2:5])
+    days = sorted(k[0] for k in cells)
+    return {"from": days[0], "to": days[-1], "slotMinutes": 30, "resources": list(res), "keys": ["day", "resource", "working", "bookable", "open"],
+            "cells": [list(k) + v for k, v in sorted(cells.items())]}
+
 
 def visits_daily(path, span=None):
     """A 13.07 report run for a date range and grouped by appointment date, status, type and patient (group cells are
@@ -422,8 +501,16 @@ def main():
     ap.add_argument("--visits-daily-span", default=None, help="FROM..TO (YYYY-MM-DD) of --visits-daily when the file has no heading")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
+    ap.add_argument("--payments", default=None, help="361.03 payments at claim level, grouped by payer and visit type (nightly download)")
+    ap.add_argument("--schedule", default=None, help="13.07 by appointment date, resource, type, status, same-day flag and creating user (nightly download)")
+    ap.add_argument("--slots", default=None, help="13.04 available slots asked three ways (nightly download): working time, bookable time and open slots")
     ap.add_argument("--bank", default=None, help="optional bank.json produced by scripts/build_bank.py")
     a = ap.parse_args()
+
+    stored = {}       # the capacity days already in the file being replaced
+    try:
+        txt = open(a.out).read(); stored = (json.loads(txt[txt.index("window.BILLING_DATA = ") + 22:txt.rindex(";")]).get("visits") or {}).get("capacity") or {}
+    except (OSError, ValueError): pass
 
     def extras(out):
         if a.aging: out["aging"] = build_aging(a.aging, a.reports_as_of)
@@ -443,6 +530,11 @@ def main():
             out["visits"]["daily"] = visits_daily(a.visits_daily, a.visits_daily_span.split("..") if a.visits_daily_span else None)
             out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
+        if a.payments: out["payments"] = dict(build_payments(a.payments), asOf=a.reports_as_of or datetime.date.today().isoformat())
+        if (a.schedule or a.slots) and not out.get("visits"): raise SystemExit("load the 13.07 visit counts without dates first")
+        if a.schedule: out["visits"]["booking"] = build_booking(a.schedule)
+        if a.slots: out["visits"]["capacity"] = build_capacity(a.slots, stored)
+        elif stored and out.get("visits") and "capacity" not in out["visits"]: out["visits"]["capacity"] = stored
 
     def write(out):
         with open(a.out, "w") as f:
@@ -511,7 +603,7 @@ def main():
     by_claim = collections.defaultdict(list)
     for r in claims: by_claim[r[COLS["claimno"]]].append(r)
     primary = {id(max(rs, key=lambda x: x[COLS["billed"]] or 0)) for rs in by_claim.values()}
-    cells = collections.defaultdict(lambda: [0.0] * 13)
+    cells = collections.defaultdict(lambda: [0.0] * 15)
     pts_overall, pts_payer, pts_month, pts_week = set(), collections.defaultdict(set), collections.defaultdict(set), collections.defaultdict(set)
     pts_by = collections.defaultdict(lambda: collections.defaultdict(set))
     ATTENDED_STATUS = {"IV Locked", "Check Out", "IV Complete", "IV in session", "Check-In"}
@@ -552,9 +644,14 @@ def main():
             noresp = not any((x[COLS["payer_pay"]] or 0) or (x[COLS["contractual"]] or 0) or (x[COLS["writeoff"]] or 0) for x in rs_)
             if noresp and ar > 0:
                 c[10] += net * ar / sum((x[COLS["ar"]] or 0) for x in rs_ if (x[COLS["ar"]] or 0) > 0)
+            # answered, but the insurer paid nothing on the claim (only an adjustment or a write-off was posted): at risk of being lost
+            zero = not noresp and not any((x[COLS["payer_pay"]] or 0) for x in rs_)
+            if zero and ar > 0:
+                c[13] += net * ar / sum((x[COLS["ar"]] or 0) for x in rs_ if (x[COLS["ar"]] or 0) > 0)
             if id(r) in primary:
                 c[11] += 1
                 c[12] += 1 if noresp else 0
+                c[14] += 1 if zero else 0
         pid = r[COLS["acct"]]
         pts_overall.add(pid)
         pts_payer[key[2]].add(pid)          # key: month, week, payer, ...
@@ -580,7 +677,7 @@ def main():
         "agingBuckets": [lbl for _, lbl in AGING],
         "measures": ["claims", "billed", "payments", "payerPayments", "patientPayments",
                      "contractual", "writeoff", "arChange", "balanceDue", "credits",
-                     "balanceNoResp", "openClaims", "openNoResp"],
+                     "balanceNoResp", "openClaims", "openNoResp", "balanceZeroPaid", "openZeroPaid"],
         "patientsByPayer": {str(k): len(v) for k, v in pts_payer.items()},
         "patientsByMonth": {k: len(v) for k, v in pts_month.items()},
         "patientsByWeek": {k: len(v) for k, v in pts_week.items()},
@@ -593,7 +690,7 @@ def main():
         txt = open(a.out).read(); old = json.loads(txt[txt.index("window.BILLING_DATA = ") + 22:txt.rindex(";")])
     except (OSError, ValueError):
         old = {}
-    for k in ("aging", "visits", "denials", "bank"):
+    for k in ("aging", "visits", "denials", "bank", "payments"):
         if k in old: out[k] = old[k]
     out["openWork"] = build_open_work(by_claim, as_of)
     extras(out)

@@ -32,8 +32,9 @@ TZ_NAME = os.environ.get("TZ_NAME", "America/Los_Angeles")
 S3 = boto3.client("s3", endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None)    # the override is only used by the local demo
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = "locks/pipeline"
-REPORT_KINDS = ("claims", "aging", "visits", "visits_daily", "denials")     # the eCW reports build_data.py understands, in the order they are read
+REPORT_KINDS = ("claims", "aging", "visits", "visits_daily", "denials", "payments", "schedule", "slots")     # the eCW reports build_data.py understands, in the order they are read
 LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "visits_daily": "eCW 13.07 visit counts by appointment date", "denials": "eCW 36.22 denials",
+         "payments": "eCW 361.03 payments", "schedule": "eCW 13.07 appointments by room or provider", "slots": "eCW 13.04 available slots",
          "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss",
          "tracker": "the admissions tracker", "quickbooks": "QuickBooks"}
 
@@ -143,7 +144,10 @@ def classify(path):
 
 def _report_kind(seen):
     if {"Claim No", "Payer Name", "Billed Charge"} <= seen: return "claims"
+    if {"Payment ID", "Payment Posted Date", "Payer Payment"} <= seen: return "payments"
     if {"Claim Amount", "Balance"} <= seen: return "aging"
+    if {"Variant", "Provider/Resource", "Slot Duration (Mins)"} <= seen: return "slots"
+    if {"Appointment Date", "Resource Provider", "Same Day Visit", "Visit Count"} <= seen: return "schedule"
     if {"Appointment Date", "Visit Count", "Locked Visits"} <= seen: return "visits_daily"
     if {"Visit Count", "Locked Visits"} <= seen: return "visits"
     if "Denial Count" in seen: return "denials"
@@ -158,7 +162,8 @@ def current(kind, path):
     S3.download_file(BUCKET, key, dest); return dest
 
 
-RAW_NAME = {"claims": "eCW_361.05_claims", "aging": "eCW_31.01_aging", "visits": "eCW_13.07_visits", "visits_daily": "eCW_13.07_visits_by_date", "denials": "eCW_36.22_denials"}
+RAW_NAME = {"claims": "eCW_361.05_claims", "aging": "eCW_31.01_aging", "visits": "eCW_13.07_visits", "visits_daily": "eCW_13.07_visits_by_date", "denials": "eCW_36.22_denials",
+            "payments": "eCW_361.03_payments", "schedule": "eCW_13.07_appointments_by_resource", "slots": "eCW_13.04_available_slots"}
 
 
 def publish_raw(changed, messages):
