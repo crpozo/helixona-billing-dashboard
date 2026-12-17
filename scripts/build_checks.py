@@ -68,9 +68,9 @@ def write_detail(path, todo):
         for k, v in r.items():
             if k not in skip and k not in extra and not isinstance(v, (dict, list)): extra.append(k)
     with open(path, 'w', encoding='utf-8-sig', newline='') as f:
-        w = csv.writer(f); w.writerow(['Payer group', 'What to do', 'Status', 'Date the clinic had it', 'Amount', 'Scanned or only logged'] + extra)
+        w = csv.writer(f); w.writerow(['Payer group', 'What to do', 'Status', 'Date the clinic had it', 'Amount', 'File name of the check', 'Scanned or only logged'] + extra)
         for fam, verdict, dt, amt, kind, r in sorted(todo, key=lambda t: (t[0], t[1], -t[3])):
-            w.writerow([fam, TODO[verdict], verdict, dt.isoformat() if dt else '', f'{amt:.2f}', 'scanned in SharePoint' if kind == 'scanned' else 'logged in the tracker, no scan']
+            w.writerow([fam, TODO[verdict], verdict, dt.isoformat() if dt else '', f'{amt:.2f}', str(r.get('copy_file') or '').replace('\\', '/').rsplit('/', 1)[-1], 'scanned in SharePoint' if kind == 'scanned' else 'logged in the tracker, no scan']
                        + ['' if r.get(k) is None else r.get(k) for k in extra])
 
 

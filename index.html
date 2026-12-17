@@ -1226,7 +1226,11 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {l:'Patients', v:patients==null?'—':fmt.int(patients), d:patients==null?'shown for a whole week, month, quarter or year, without other filters':'distinct patients, each counted once'},
     ];
     kp.forEach(k=>{ if(k.l==='Unlocked claims') k.trend='unlocked'; if(k.l==='Unbilled claims') k.trend='unbilled'; if(!k.src) k.src=k.l==='Cash received'?'F&M Bank statements and deposit report':'eCW report 361.05 (claims)'; });
-    LAST={rows,T,bank,split}; const cashTile=kp.find(k=>k.l==='Cash received')||null; kpiTiles(el('kpis'), kp.filter(k=>k!==cashTile));
+    LAST={rows,T,bank,split}; const cashTile=kp.find(k=>k.l==='Cash received')||null; const cashExtra=[];
+    if(cashTile&&bank&&PAY){ const pc=payCells(); const eIns=pc.reduce((x,c)=>x+c[6],0), ePat=pc.reduce((x,c)=>x+c[7],0), e=eIns+ePat; const bk=bank.ins+bank.chk+bank.pat, diff=bk-e; const lim=bank.beyond?` · the bank statements end ${fmt.week(bank.lastBank)}, so later eCW payments have no deposit to match yet`:'';
+      cashExtra.push({l:'eCW payments posted', v:fmt.usd(e), d:`payments dated in the period · Insurance ${fmt.usd(eIns)} · Patient ${fmt.usd(ePat)}`, hero:true, metric:false, trend:'collectedIn', src:'eCW report 361.03 (payments), through '+PAY.to},
+        {l:'Bank and eCW mismatch', v:(diff>=0?'+':'−')+fmt.usd(Math.abs(diff)), d:(Math.abs(diff)<1?'the bank and eCW agree':diff>0?`in the bank and not posted in eCW · bank ${fmt.usd(bk)} − eCW ${fmt.usd(e)}`:`posted in eCW and not in the bank · bank ${fmt.usd(bk)} − eCW ${fmt.usd(e)}`)+` · Insurance ${fmt.usd(bank.ins+bank.chk-eIns)} · Patient ${fmt.usd(bank.pat-ePat)}`+(bank.oth?` · other income (${fmt.usd(bank.oth)}) left out`:'')+lim, hero:true, metric:false, src:'F&M Bank statements and deposit report · eCW report 361.03'}); }
+    if(cashTile) cashTile.extra=cashExtra; kpiTiles(el('kpis'), kp.filter(k=>k!==cashTile));
 
     // Monthly / weekly
     const gm = group(rows,'month'); const ms = months.filter(m=>gm.has(m));
@@ -2357,7 +2361,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const mdl=bankModel(); const sec=el('finSection'); const Q=window.FINANCE_DATA||null;
     document.querySelectorAll('#finGran button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===finGran); b.onclick=()=>{ finGran=b.dataset.v; render(); }; });
     document.querySelectorAll('#finMode button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===finMode); b.onclick=()=>{ finMode=b.dataset.v; render(); }; });
-    const kf=cashTile?[cashTile]:[];
+    const kf=cashTile?[cashTile,...(cashTile.extra||[])]:[];
     if(!mdl){ sec.hidden=true; kpiTiles(el('kpisFin'),kf); return; } sec.hidden=false;
     // tiles for the selected period: whole months only, because money out is a monthly statement total
     const r=activeRange(); const last=m=>{ const [y,mo]=m.split('-').map(Number); return iso(new Date(y,mo,0)); };
