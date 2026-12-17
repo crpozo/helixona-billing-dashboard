@@ -432,6 +432,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <h3 style="margin:24px 0 4px;font-size:16px;font-weight:600">By room or provider</h3>
     <p class="hint" style="margin:2px 0 10px">Half-hour slots. Click a line to see it day by day.</p>
     <div id="capTable"></div>
+    <div id="capMonths"></div>
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:22px 0 4px"><h3 style="margin:0">Share of bookable slots used, over time</h3><span class="segx" id="capGran" role="group" aria-label="Step"><button type="button" data-v="month">Month by month</button><button type="button" data-v="week" class="on">Week by week</button></span></div>
     <div id="capTrend"></div>
     <div class="note" id="capNote"></div>
@@ -2036,6 +2037,9 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     sameDay:{l:'Same-day bookings',f:fmt.int,src:'book',get:c=>c.bk?c.bk.same:null},
     sameDayPct:{l:'Same-day bookings, % of booked',f:fmt.pct,src:'book',get:c=>c.bk&&c.bk.n?c.bk.same/c.bk.n:null},
     noUser:{l:'Booked without a staff user',f:fmt.int,src:'book',get:c=>c.bk?c.bk.nouser:null},
+    ivAvail:{l:'Total IV capacity available (slots)',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.bookable:null},
+    ivBooked:{l:'IV slots booked',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.booked:null},
+    ivOpen:{l:'IV slots left open',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.open:null},
     ivUsed:{l:'IV capacity used',f:fmt.pct,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.booked/c.iv.bookable:null},
     ivOpen:{l:'IV slots left open',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.bookable?c.iv.open:null},
     ivBlocked:{l:'IV slots blocked or on break',f:fmt.int,src:'cap',get:c=>c.iv&&c.iv.working?c.iv.blocked:null},
@@ -2307,13 +2311,22 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     el('capHint').textContent=`eCW report 13.04 (available slots), read every night for each room and provider · ${fmtD(new Date(CAP.from+'T00:00:00'))} to ${fmtD(new Date(CAP.to+'T00:00:00'))} · ${rangeLabel()}. One slot = 30 minutes.`+(r&&iso(r[0])<CAP.from?' The period starts before the first day loaded.':'');
     const iv=capAgg(cs.filter(c=>/^IV/i.test(CAP.resources[c[1]])));
     el('capKpis').dataset.src='eCW report 13.04 (available slots)';
-    tiles(el('capKpis'),[...(iv.working?[{l:'IV slots used',v:share(iv.booked,iv.bookable),d:`${fmt.int(iv.booked)} booked of ${fmt.int(iv.bookable)} bookable half-hour slots in the IV rooms`},{l:'IV slots left open',v:fmt.int(iv.open),d:`${share(iv.open,iv.bookable)} of the bookable IV slots went unused`},{l:'IV slots blocked',v:fmt.int(iv.blocked),d:`${share(iv.blocked,iv.working)} of IV working time was closed: “do not book” blocks, breaks and lunch`}]:[]),
+    const ivRooms=new Set(cs.filter(c=>/^IV/i.test(CAP.resources[c[1]])&&c[3]>0).map(c=>c[1])).size;
+    tiles(el('capKpis'),[...(iv.working?[{l:'Total IV capacity available',trend:'ivAvail',v:fmt.int(iv.bookable)+' slots',d:`${fmt.int(iv.bookable/2)} hours of IV time that could be booked in ${ivRooms} IV room${ivRooms===1?'':'s'} · ${fmt.int(iv.working)} working slots − ${fmt.int(iv.blocked)} blocked or on break`},{l:'IV slots booked',trend:'ivBooked',v:fmt.int(iv.booked),d:`${share(iv.booked,iv.bookable)} of the IV capacity available`},{l:'IV slots used',trend:'ivUsed',v:share(iv.booked,iv.bookable),d:`${fmt.int(iv.booked)} booked of ${fmt.int(iv.bookable)} bookable half-hour slots in the IV rooms`},{l:'IV slots left open',trend:'ivOpen',v:fmt.int(iv.open),d:`${share(iv.open,iv.bookable)} of the bookable IV slots went unused`},{l:'IV slots blocked',v:fmt.int(iv.blocked),d:`${share(iv.blocked,iv.working)} of IV working time was closed: “do not book” blocks, breaks and lunch`}]:[]),
       {l:'All rooms and providers',v:share(T.booked,T.bookable),d:`${fmt.int(T.booked)} booked of ${fmt.int(T.bookable)} bookable slots · ${fmt.int(T.open)} open · ${fmt.int(T.blocked)} blocked`},
       ...(()=>{ const a=capAhead(); if(!a.length) return []; const ivA=capAgg(a.filter(c=>/^IV/i.test(CAP.resources[c[1]]))), A=ivA.bookable?ivA:capAgg(a); const last=a.reduce((m,c)=>c[0]>m?c[0]:m,''); return [{l:(ivA.bookable?'IV slots':'Slots')+' still open ahead',v:fmt.int(A.open),d:`could still be booked through ${fmtD(new Date(last+'T00:00:00'))} · ${share(A.booked,A.bookable)} of those days is already booked · does not follow the Period filter`}]; })()]);
     const g={}; cs.forEach(c=>{ (g[c[1]]=g[c[1]]||[]).push(c); }); const rows=Object.entries(g).map(([i,x])=>({name:CAP.resources[i],...capAgg(x)})).sort((a,b)=>b.working-a.working);
     const nm=k=>({num:1,render:x=>x[k]?fmt.int(x[k]):'–'});
     const cols=first=>[{label:first,key:'name'},{label:'Working slots',...nm('working')},{label:'Blocked or break',num:1,render:x=>x.blocked?h('span',{class:x._class?'':'pill '+(x.blocked/x.working>0.3?'crit':x.blocked/x.working>0.15?'warn':''),text:fmt.int(x.blocked)}):'–'},{label:'Bookable',num:1,render:x=>h('strong',{text:fmt.int(x.bookable)})},{label:'Booked',...nm('booked')},{label:'Left open',...nm('open')},{label:'Used',num:1,render:usedPill}];
     table(el('capTable'),[...cols('Room or provider').slice(0,1),{label:'Days open',...nm('days')},...cols('').slice(1)],[...rows,{name:'Total',_class:'total',...T}],{empty:'No slots in this selection.',all:1,onRow:x=>openCapacity(x.name,cols)});
+    // the IV rooms month against month: how much could be booked, how much was, and the change from the month before
+    (()=>{ const box=el('capMonths'); if(!box) return; box.innerHTML=''; if(!iv.working) return; const mg={}; cs.filter(c=>/^IV/i.test(CAP.resources[c[1]])).forEach(c=>{ (mg[c[0].slice(0,7)]=mg[c[0].slice(0,7)]||[]).push(c); });
+      const ms=Object.keys(mg).sort().map(m=>({m,name:fmt.monthLong(m)+(m===D.asOf.slice(0,7)?' (in progress)':m>D.asOf.slice(0,7)?' (ahead)':''),...capAgg(mg[m]),dates:new Set(mg[m].map(c=>c[0])).size})); ms.forEach((x,i)=>{ x.prev=i?ms[i-1]:null; });
+      const chg=k=>({num:1,render:x=>{ if(x._class||!x.prev||!x.prev[k]) return '–'; const d=(x[k]-x.prev[k])/x.prev[k]; return h('span',{class:'pill '+(Math.abs(d)<0.05?'':d>0?'good':'warn'),text:(d>=0?'+':'−')+fmt.pct(Math.abs(d))}); }});
+      const n=k=>({num:1,render:x=>x[k]?fmt.int(x[k]):'–'});
+      box.append(h('h3',{style:'margin:24px 0 4px;font-size:16px;font-weight:600',text:'IV capacity, month against month'}),h('p',{class:'hint',style:'margin:2px 0 10px',text:'The IV rooms together, in half-hour slots. “Capacity available” is what could be booked: working time minus blocks and breaks. The change columns compare each month with the one before.'}));
+      const d=h('div'); box.append(d);
+      table(d,[{label:'Month',key:'name'},{label:'Days open',...n('dates')},{label:'Working slots',...n('working')},{label:'Blocked or break',...n('blocked')},{label:'Capacity available',num:1,render:x=>h('strong',{text:fmt.int(x.bookable)})},{label:'vs month before',...chg('bookable')},{label:'Booked',...n('booked')},{label:'vs month before',...chg('booked')},{label:'Left open',...n('open')},{label:'Used',num:1,render:usedPill}],[...ms.slice().reverse(),{name:'Total',_class:'total',...iv,dates:new Set(cs.filter(c=>/^IV/i.test(CAP.resources[c[1]])).map(c=>c[0])).size}],{empty:'No IV slots in this selection.',all:1}); })();
     document.querySelectorAll('#capGran button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===capGran); b.onclick=()=>{ capGran=b.dataset.v; renderCapacity(); }; });
     const byWeek=capGran==='week'; const wkOf=d=>{ const t=new Date(d+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()-((t.getUTCDay()+6)%7)); return t.toISOString().slice(0,10); }; const pg={};
     cs.forEach(c=>{ const x=byWeek?wkOf(c[0]):c[0].slice(0,7); const o=pg[x]=pg[x]||{}; (o[c[1]]=o[c[1]]||[]).push(c); (o.all=o.all||[]).push(c); if(/^IV/i.test(CAP.resources[c[1]])) (o.iv=o.iv||[]).push(c); });
