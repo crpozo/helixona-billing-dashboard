@@ -622,6 +622,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       <div class="legend"><span class="pill" id="visitsScope"></span></div>
     </div>
     <div class="grid kpis" id="visitsKpis" style="margin:18px 0 0"></div>
+    <div id="visitsPay"></div>
     <hr class="sep">
     <div class="grid two">
       <div>
@@ -1859,9 +1860,10 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     el('visitsSection').hidden=false;
     const mi=Object.fromEntries(V.measures.map((m,i)=>[m,i])); const DY=V.daily, cube=DY&&DY.cells;
     const r=activeRange(), vS=selNames('visit'), pS=F.payer.get(), prS=F.provider.get();
-    let T=V.total, byS=V.byStatus, byT=V.byType, kinds=V.statusKind, pts=V.patients;
+    let T=V.total, byS=V.byStatus, byT=V.byType, kinds=V.statusKind, pts=V.patients; const PAYN=['No claim for the visit','Billed to insurance','Cash: billed to the patient']; const byPay=cube&&DY.pay?PAYN.map((name,i)=>({name,i,kept:0,locked:0,done:0,doneOpen:0})):null;
     if(cube){ const from=r?iso(r[0]):'', to=r?iso(r[1]):'9999'; const z=()=>new Array(V.measures.length).fill(0); T=z(); byS={}; byT={}; kinds=Object.fromEntries(DY.statuses.map((x,i)=>[x,DY.statusKind[i]]));
       cube.forEach(c=>{ if(c[0]<from||c[0]>to) return; const tn=DY.types[c[1]]; if(vS&&!vS.has(tn)) return; const sn=DY.statuses[c[2]], k=DY.statusKind[c[2]];
+        if(byPay&&k==='kept'){ const o=byPay[c[7]||0]; o.kept+=c[3]; o.locked+=c[4]; if(sn==='Check Out'||sn==='IV Complete'){ o.done+=c[3]; o.doneOpen+=c[3]-c[4]; if(!o.i&&c[3]>c[4]){ o.types=o.types||{}; o.types[tn]=(o.types[tn]||0)+c[3]-c[4]; } } }
         [T,byS[sn]=byS[sn]||z(),byT[tn]=byT[tn]||z()].forEach(v=>{ v[mi.visits]+=c[3]; v[mi.locked]+=c[4]; v[mi.unlocked]+=c[3]-c[4]; v[mi.followUp]+=c[5]; v[mi.markedDone]+=c[6]; if(k!=='kept') v[mi[k]]+=c[3]; }); });
       const pk=periodKey(); pts=!vS&&pk&&DY.scheduled?DY.scheduled[pk]||0:null; }
     scopeNote('visitsScope',cube?'period and service':'none (whole practice)',[[!!(pS||prS),'payer and provider (the schedule report carries neither)'],[!cube&&!!(r||vS),'period and service (this export has no dates)']]);
@@ -1876,8 +1878,15 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       {l:cube?'Appointments on the schedule':'Appointments in the report', v:fmt.int(n), d:`${pts==null?'':fmt.int(pts)+' patients · '}${fmt.int(kept)} not cancelled`},
       {l:'Cancelled, no-show or rescheduled', v:fmt.int(lost), d:`${fmt.pct(n?lost/n:NaN)} of appointments · ${fmt.int(T[mi.cancelled])} cancelled, ${fmt.int(T[mi.noShow])} no-show, ${fmt.int(T[mi.rescheduled])} rescheduled`},
       {l:'Notes locked', v:fmt.int(T[mi.locked]), d:`${fmt.pct(kept?T[mi.locked]/kept:NaN)} of the appointments that were not cancelled`},
-      {l:'Checked out, note not locked', v:fmt.int(doneOpen), d:'Check Out or IV Complete visits still open: cannot be billed yet'},
+      {l:'Checked out, note not locked', v:fmt.int(doneOpen), d:'Check Out or IV Complete visits still open: cannot be billed yet'+(byPay?` · insurance ${fmt.int(byPay[1].doneOpen)} · cash ${fmt.int(byPay[2].doneOpen)} · no claim ${fmt.int(byPay[0].doneOpen)}`:'')},
     ]);
+    (()=>{ const box=el('visitsPay'); if(!box) return; box.innerHTML=''; if(!byPay||!n) return;
+      const rowsP=[byPay[1],byPay[2],byPay[0]]; const tot=rowsP.reduce((a,x)=>({name:'Total',_class:'total',kept:a.kept+x.kept,locked:a.locked+x.locked,done:a.done+x.done,doneOpen:a.doneOpen+x.doneOpen}),{kept:0,locked:0,done:0,doneOpen:0});
+      const pill=x=>{ const sh=x.kept?x.locked/x.kept:NaN; return h('span',{class:'pill '+(sh>=0.9?'good':sh>=0.5?'warn':'crit'),text:fmt.pct(sh)}); };
+      box.append(h('h3',{style:'margin:24px 0 4px;font-size:16px;font-weight:600',text:'Insurance and cash'}),h('p',{class:'hint',style:'margin:2px 0 10px',text:'Appointments that were not cancelled, by who pays. The claim of the same patient, day and type of visit decides: a claim to an insurer, or a claim to the patient (cash). “No claim for the visit” is a cash service that never gets a claim (laser, EBOO, injections…) or an insurance visit that has not been billed yet.'}));
+      const d=h('div'); box.append(d);
+      table(d,[{label:'Who pays',key:'name'},{label:'Appointments',num:1,render:x=>fmt.int(x.kept)},{label:'Share',num:1,render:x=>fmt.pct(tot.kept?x.kept/tot.kept:NaN)},{label:'Notes locked',num:1,render:x=>fmt.int(x.locked)},{label:'Not locked',num:1,render:x=>fmt.int(x.kept-x.locked)},{label:'Checked out, note not locked',num:1,render:x=>x.doneOpen?h('strong',{text:fmt.int(x.doneOpen)}):'–'},{label:'Locked %',num:1,render:pill}],[...rowsP,tot],{all:1});
+      const tp=Object.entries(byPay[0].types||{}).sort((a,b)=>b[1]-a[1]); if(tp.length) box.append(h('p',{class:'hint',style:'margin:10px 0 0',text:'Checked out, note not locked, with no claim, by type of visit: '+tp.slice(0,8).map(([k,v])=>k+' '+fmt.int(v)).join(' · ')+(tp.length>8?` · ${fmt.int(tp.length-8)} more types`:'')+'. An insurance service in this list is a visit that still has to be locked and billed.'})); })();
     if(!n){ el('visitsStatus').innerHTML=el('visitsType').innerHTML='<div class="empty">No appointments in this selection.</div>'; el('visitsNote').innerHTML=''; return; }
     const maxS=Math.max(...st.map(r=>r.v[mi.visits]));
     const lockPill=r=>{ if(r.kind&&r.kind!=='kept') return h('span',{class:'pill',text:'—'}); const sh=r.v[mi.visits]?r.v[mi.locked]/r.v[mi.visits]:NaN; return h('span',{class:'pill '+(sh>=0.9?'good':sh>=0.5?'warn':'crit'),text:fmt.pct(sh)}); };

@@ -293,6 +293,9 @@ def refresh(event):
                 if lock: args += ["--lock-from", lock]
             span = re.search(r"_(\d{4}-\d\d-\d\d\.\.\d{4}-\d\d-\d\d)\.csv$", name) if k == "visits_daily" else None
             if span: args += ["--visits-daily-span", span.group(1)]      # the nightly download carries its period in the name
+            if k == "visits_daily":      # cash or insurance for each appointment comes from the claims
+                cl = newest["claims"][0] if "claims" in newest else current("claims", os.path.join(WORK, "pay"))
+                if cl: args += ["--pay-from", cl]
             try:
                 build(data_js, "window.BILLING_DATA", *args)
             except Exception as e:

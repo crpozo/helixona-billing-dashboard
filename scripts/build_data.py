@@ -341,7 +341,28 @@ def build_capacity(path, before=None):
             "cells": [list(k) + v for k, v in sorted(cells.items())]}
 
 
-def visits_daily(path, span=None):
+def claim_pay(path):
+    """Who pays for each visit, from the claim report: returns pay(patient, day, visit type) -> 1 insurance, 2 cash, 0 no claim.
+    The claim of that patient, day and type of visit decides: its payer is an insurer, or the patient. Another visit of the
+    same day (a laser session next to an IV) does not borrow that claim. A visit with no claim is a cash service that never gets one, or an insurance visit that was not billed yet."""
+    rows = first_rows(path)
+    hi = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r); H = list(rows[hi])
+    c = {k: H.index(v) for k, v in dict(payer="Payer Name", pat="Patient Name", vt="Visit Type", sd="Service Date", no="Claim No", billed="Billed Charge").items()}
+    ff = {}; best = {}
+    for r in rows[hi + 1:]:
+        if r[c["no"]] is None or not hasattr(r[c["sd"]], "date"): continue
+        for k in ("payer", "pat", "vt"):
+            if r[c[k]] is not None: ff[k] = r[c[k]]
+        b = r[c["billed"]] or 0
+        if r[c["no"]] not in best or b > best[r[c["no"]]][0]: best[r[c["no"]]] = (b, clean(ff.get("payer")), person(ff.get("pat")), r[c["sd"]].date(), visit_label(ff.get("vt")))
+    fine = {}
+    for _, payer, who, d, t in best.values():
+        k = 2 if payer in ("Patient", "Self-Pay") else 1
+        fine[(who, d, t)] = min(fine.get((who, d, t), 2), k)      # an insurer claim outweighs a cash one
+    return lambda who, d, t: fine.get((person(who), d, t), 0)
+
+
+def visits_daily(path, span=None, pay=None):
     """A 13.07 report run for a date range and grouped by appointment date, status, type and patient (group cells are
     filled only on the first row of each group). Returns {"from", "to", "days": {date: {type: [attended, note locked]}},
     "patients": {period: {group: individuals attended}}} with the same period keys as patientsBy and the groups
@@ -360,7 +381,7 @@ def visits_daily(path, span=None):
     seen = collections.defaultdict(set)      # day -> individuals attended, for the "active patients" count
     c_fu = next((i for i, x in enumerate(H) if x.startswith("Recurring Visits")), None)
     c_done = H.index("Marked Done Visits") if "Marked Done Visits" in H else None
-    cube = collections.defaultdict(lambda: [0, 0, 0, 0])      # (day, visit type, status) -> appointments, note locked, follow-up, marked done: every status
+    cube = collections.defaultdict(lambda: [0, 0, 0, 0])      # (day, visit type, status[, who pays]) -> appointments, note locked, follow-up, marked done: every status
     jour = collections.defaultdict(lambda: collections.defaultdict(lambda: [set(), set(), set()]))   # period -> A&P visit type -> patients scheduled, attended, missed
     allp = collections.defaultdict(set)      # period -> everyone with an appointment, any status
     kinds = {}
@@ -376,7 +397,7 @@ def visits_daily(path, span=None):
         code = clean(cs).split(" : ")[0]; locked = int(r[lk] or 0)
         t = visit_label(ct); gone = code.startswith("CANC") or code in ("N/S", "R/S"); came = not gone and (status_label(cs) in ATT or bool(locked))
         kinds[status_label(cs)] = "cancelled" if code.startswith("CANC") else "noShow" if code == "N/S" else "rescheduled" if code == "R/S" else "kept"
-        q = cube[(cd.isoformat(), t, status_label(cs))]; q[0] += int(r[n]); q[1] += locked
+        q = cube[(cd.isoformat(), t, status_label(cs)) + ((pay(r[pat], cd, t),) if pay else ())]; q[0] += int(r[n]); q[1] += locked
         if c_fu is not None: q[2] += int(r[c_fu] or 0)
         if c_done is not None: q[3] += int(r[c_done] or 0)
         week = (cd - datetime.timedelta(days=cd.weekday())).isoformat()
@@ -400,8 +421,10 @@ def visits_daily(path, span=None):
     return {"from": d0, "to": d1, "active": active, "days": {d: dict(sorted(v.items())) for d, v in sorted(days.items())},
             "patients": {p: {g: len(x) for g, x in sorted(v.items())} for p, v in sorted(who.items())},
             # every appointment, any status: [day, visit type, status, appointments, note locked, follow-up, marked done]
+            # and, when the claim report was at hand, who pays: 1 a claim to an insurer, 2 a claim to the patient, 0 no claim for the visit
+            "pay": bool(pay),
             "types": types, "statuses": statuses, "statusKind": [kinds[x] for x in statuses],
-            "cells": [[k[0], ti[k[1]], si[k[2]], *v] for k, v in sorted(cube.items())],
+            "cells": [[k[0], ti[k[1]], si[k[2]], *v, *k[3:]] for k, v in sorted(cube.items())],
             "scheduled": {p: len(v) for p, v in sorted(allp.items())},
             # A&P steps per period: patients on the schedule, attended at least once, never attended and cancelled or missed
             "journey": {p: {t: [len(x[0]), len(x[1]), len((x[0] - x[1]) & x[2])] for t, x in sorted(v.items())} for p, v in sorted(jour.items())}}
@@ -532,6 +555,7 @@ def main():
     ap.add_argument("--visits-range", default=None, help="a 13.07 export run for a date range (status x type x patient): dated attended visits, note locked or open")
     ap.add_argument("--visits-daily", default=None, help="a 13.07 export run for a date range and grouped by appointment date, status, type and patient")
     ap.add_argument("--visits-daily-span", default=None, help="FROM..TO (YYYY-MM-DD) of --visits-daily when the file has no heading")
+    ap.add_argument("--pay-from", default=None, help="with --visits-daily: the claim export, to say for each appointment whether insurance or the patient pays")
     ap.add_argument("--lock-from", default=None, help="with the claim export: the 13.07 report by appointment date, status, type and patient, for eCW's note-locked flag on each claim")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
@@ -561,7 +585,7 @@ def main():
             out["visits"]["log"] = sorted(log, key=lambda x: x["to"])
         if a.visits_daily and not out.get("visits"): raise SystemExit("load the 13.07 visit counts without dates first")
         if a.visits_daily:
-            out["visits"]["daily"] = visits_daily(a.visits_daily, a.visits_daily_span.split("..") if a.visits_daily_span else None)
+            out["visits"]["daily"] = visits_daily(a.visits_daily, a.visits_daily_span.split("..") if a.visits_daily_span else None, claim_pay(a.pay_from or a.xlsx) if (a.pay_from or a.xlsx) else None)
             out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
         if a.payments: out["payments"] = dict(build_payments(a.payments), asOf=a.reports_as_of or datetime.date.today().isoformat())
