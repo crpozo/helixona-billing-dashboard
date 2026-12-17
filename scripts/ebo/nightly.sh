@@ -15,7 +15,7 @@ for f in claims aging visits visits_daily denials payments schedule slots; do
 done
 
 cp data.js "$OUT/before.js"; cp data.js "$OUT/data.js"
-python3 scripts/build_data.py "$OUT/claims.csv" --aging "$OUT/aging.csv" --visits "$OUT/visits.csv" \
+python3 scripts/build_data.py "$OUT/claims.csv" --lock-from "$OUT/visits_daily.csv" --aging "$OUT/aging.csv" --visits "$OUT/visits.csv" \
   --visits-daily "$OUT/visits_daily.csv" --visits-daily-span "2021-01-01..$TODAY" \
   --denials "$OUT/denials.csv" --payments "$OUT/payments.csv" --schedule "$OUT/schedule.csv" --slots "$OUT/slots.csv" --reports-as-of "$TODAY" --out "$OUT/data.js"
 

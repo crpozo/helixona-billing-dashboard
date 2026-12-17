@@ -288,6 +288,9 @@ def refresh(event):
                 failed.add(k); messages.append(f"{info['file']}: upload the claim report (361.05) first, then this file again."); continue
             script = os.path.join(SCRIPTS, "build_data.py")
             args = [script, path] if k == "claims" else [script, "--" + k.replace("_", "-"), path, "--reports-as-of", info["received"][:10]]
+            if k == "claims":      # whether each note is locked comes from eCW's own flag in the visit report, not from the visit status
+                lock = newest["visits_daily"][0] if "visits_daily" in newest else current("visits_daily", os.path.join(WORK, "lock"))
+                if lock: args += ["--lock-from", lock]
             span = re.search(r"_(\d{4}-\d\d-\d\d\.\.\d{4}-\d\d-\d\d)\.csv$", name) if k == "visits_daily" else None
             if span: args += ["--visits-daily-span", span.group(1)]      # the nightly download carries its period in the name
             try:
@@ -297,6 +300,11 @@ def refresh(event):
                 failed.add(k); messages.append(f"{info['file']}: recognised as {LABEL[k]} but it could not be read. The dashboard keeps the previous figures. Export the report from eCW again and upload it.")
                 continue
             have_data = True; changed.update(("data", k)); sources[k] = info
+            if k == "visits_daily" and "claims" not in newest:      # new locks: the claims already loaded are read again against them
+                cl = current("claims", os.path.join(WORK, "relock"))
+                try:
+                    if cl: build(data_js, "window.BILLING_DATA", script, cl, "--lock-from", path)
+                except Exception as e: print("LOCKS NOT APPLIED", e)
             S3.upload_file(path, BUCKET, f"current/{k}.{path.rsplit('.', 1)[-1].lower()}", ExtraArgs={"ServerSideEncryption": "AES256"})
         if "checks" in newest:
             path, info = newest["checks"]

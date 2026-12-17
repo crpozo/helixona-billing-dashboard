@@ -445,9 +445,37 @@ FAMILY = {"Anthem Blue Cross": "Anthem Blue Cross / Blue Cross CA", "Blue Cross 
           "Cigna Healthcare": "Cigna", "AETNA": "Aetna", "Patient": "Patient", "Self-Pay": "Patient"}
 
 
-def build_open_work(by_claim, as_of):
+def note_locks(path):
+    """eCW's own note-locked flag, from the 13.07 report by appointment date, status, type and patient: three lookups
+    (patient, day, status, type), (patient, day, type) and (patient, day), each -> [locked visits, unlocked visits].
+    The visit status is not that flag: a visit can sit at Check-In with its note locked, or at Check Out with it open."""
+    rows = first_rows(path)
+    hi = next(i for i, r in enumerate(rows) if r and r[0] is not None and clean(r[0]) == "Appointment Date")
+    H = [clean(x) if x is not None else "" for x in rows[hi]]
+    dt, st, vt, pat, lk, ul = (H.index(x) for x in ("Appointment Date", "Visit Status", "Visit Type", "Patient Name", "Locked Visits", "Unlocked Visits"))
+    out = [collections.defaultdict(lambda: [0, 0]) for _ in range(3)]
+    cur = {}
+    for r in rows[hi + 1:]:
+        if not r or len(r) <= max(lk, ul): continue
+        if r[dt] is not None and not isinstance(r[dt], (datetime.datetime, datetime.date)): break      # the Summary line
+        for i in (dt, st, vt, pat):
+            if r[i] is not None: cur[i] = r[i]
+        if len(cur) < 4: continue
+        d = cur[dt].date() if isinstance(cur[dt], datetime.datetime) else cur[dt]
+        who = person(cur[pat]); s, t = visit_label(cur[st]), visit_label(cur[vt]); n = (int(r[lk] or 0), int(r[ul] or 0))
+        for o, k in zip(out, ((who, d, s, t), (who, d, t), (who, d))):
+            o[k][0] += n[0]; o[k][1] += n[1]
+    return out
+
+
+def person(name):
+    return re.sub(r"\s+", " ", str(name or "")).strip().lower()
+
+
+def build_open_work(by_claim, as_of, locks=None):
     """Claims that still need work, one line per week x team x provider x payer x service x status (no patient identity).
-    unlocked: the visit note is not locked (visit status other than IV Locked / Check Out; cancelled and no-show left out).
+    unlocked: the visit note is not locked, by eCW's flag in the visit report when it is given (locks), else by the visit status
+    (other than IV Locked / Check Out); cancelled and no-show left out.
     nocharge: no row of the claim carries a billed charge. cash: the claim's payer is the patient (cash-pay / program visit).
     sameDay: the same patient has another claim with a charge on the same day (the visit was billed under that one)."""
     CASH = {"Patient", "Self-Pay"}; LOCKED = {"IV Locked", "Check Out"}; GONE = {"Cancelled", "No-Show", "Rescheduled"}
@@ -465,6 +493,11 @@ def build_open_work(by_claim, as_of):
         if vst in GONE or vst.startswith("Voice (CANC") or vst.startswith("Cancel"): continue
         billed = sum(r[COLS["billed"]] or 0 for r in rs)
         unlocked = vst not in LOCKED; nocharge = billed <= 0
+        if locks:      # eCW's flag for this patient, day and visit; the status only where the visit report has no clear answer
+            who, d0, vt = person(p[COLS["patient"]]), p[COLS["service"]].date(), visit_label(p[COLS["visit"]])
+            for o, k in zip(locks, ((who, d0, vst, vt), (who, d0, vt), (who, d0))):
+                n = o.get(k)
+                if n and (n[0] > 0) != (n[1] > 0): unlocked = n[1] > 0; break
         if not (unlocked or nocharge): continue
         sd = p[COLS["service"]].date(); week = (sd - datetime.timedelta(days=sd.weekday())).isoformat()
         payer = clean(p[COLS["payer"]])
@@ -472,7 +505,7 @@ def build_open_work(by_claim, as_of):
                ix("visit", visit_label(p[COLS["visit"]])), ix("vstatus", vst), ix("status", clean(p[COLS["status"]])),
                int(unlocked), int(nocharge), int(payer in CASH), int((p[COLS["acct"]], sd) in charged_days and nocharge))
         c = cells[key]; c[0] += 1; c[1] += billed; c[2] += sum(r[COLS["ar"]] or 0 for r in rs)
-    return {"asOf": as_of.isoformat(), "dims": dims,
+    return {"asOf": as_of.isoformat(), "dims": dims, "lockFlag": bool(locks),
             "keys": ["week", "resource", "provider", "payer", "visit", "vstatus", "status", "unlocked", "nocharge", "cash", "sameDay"],
             "measures": ["claims", "billed", "balance"],
             "cells": [list(k) + [v[0], round(v[1], 2), round(v[2], 2)] for k, v in sorted(cells.items())]}
@@ -499,6 +532,7 @@ def main():
     ap.add_argument("--visits-range", default=None, help="a 13.07 export run for a date range (status x type x patient): dated attended visits, note locked or open")
     ap.add_argument("--visits-daily", default=None, help="a 13.07 export run for a date range and grouped by appointment date, status, type and patient")
     ap.add_argument("--visits-daily-span", default=None, help="FROM..TO (YYYY-MM-DD) of --visits-daily when the file has no heading")
+    ap.add_argument("--lock-from", default=None, help="with the claim export: the 13.07 report by appointment date, status, type and patient, for eCW's note-locked flag on each claim")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
     ap.add_argument("--payments", default=None, help="361.03 payments at claim level, grouped by payer and visit type (nightly download)")
@@ -692,7 +726,7 @@ def main():
         old = {}
     for k in ("aging", "visits", "denials", "bank", "payments"):
         if k in old: out[k] = old[k]
-    out["openWork"] = build_open_work(by_claim, as_of)
+    out["openWork"] = build_open_work(by_claim, as_of, note_locks(a.lock_from) if a.lock_from else None)
     extras(out)
     if a.bank:
         out["bank"] = json.load(open(a.bank))
