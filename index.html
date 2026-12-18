@@ -591,6 +591,20 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <div class="note" id="funnelNote"></div>
   </section>
 
+  <section class="card section" id="respSection" data-tab="billing">
+    <div class="card-head">
+      <div><div class="eyebrow" style="color:var(--gold-2)">Billing team</div><h2>Open claims by who must act</h2><p class="hint" id="respHint"></p></div>
+    </div>
+    <div class="grid kpis" id="respKpis" style="margin:18px 0 0"></div>
+    <h3 style="margin:26px 0 4px;font-size:16px;font-weight:600">Open balance by age of the claim and who must act</h3>
+    <p class="hint" style="margin:2px 0 10px">Age counts from the date of service. Each bar is one age band; hover over a colour for the amount.</p>
+    <div id="respChart"></div>
+    <h3 style="margin:26px 0 4px;font-size:16px;font-weight:600">By claim status</h3>
+    <p class="hint" style="margin:2px 0 10px">One line per eCW claim status with an open balance, grouped by who must act. Click a line to see the payers and services behind it.</p>
+    <div id="respTable"></div>
+    <div class="note" id="respNote"></div>
+  </section>
+
   <section class="card section" id="leaks" data-tab="billing" hidden>
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">To fix in eCW</div><h2>Insurance checks received and not recorded in eCW</h2><p class="hint" id="leaksHint"></p></div>
@@ -1369,7 +1383,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     const srows=[...gs.entries()].map(([i,rs])=>({name:STATUS_LABELS[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
     renderModalities(rows);
     renderBank();
-    renderFunnel(rows); renderAppointments(rows); renderBooking(); renderCapacity(); renderFinance(cashTile); renderJourney(rows); renderInquiries(); renderAging(); renderVisits(); renderDenials();
+    renderFunnel(rows); renderResp(rows); renderAppointments(rows); renderBooking(); renderCapacity(); renderFinance(cashTile); renderJourney(rows); renderInquiries(); renderAging(); renderVisits(); renderDenials();
     table(el('statuses'), [{label:'Status code',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Contractual',num:1,render:r=>fmt.usd(r.t.contractual)},{label:'Write-offs',num:1,render:r=>fmt.usd(r.t.writeoff)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Net A/R change',num:1,render:r=>fmt.usd(r.t.arChange)}], srows);
   }
 
@@ -1759,7 +1773,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   function openDetail(dim, name){
     const idx = D.dims[dim].indexOf(name); if(idx<0) return;
     const rows = slice().filter(c=>c[K[dim]]===idx); const T=totals(rows);
-    const label = {payer:'Payer detail',visit:'Service detail',provider:'Provider detail',resource:'Resource / team detail'}[dim];
+    const label = {status:'Claim status detail',payer:'Payer detail',visit:'Service detail',provider:'Provider detail',resource:'Resource / team detail'}[dim];
     el('dEyebrow').textContent=label; el('dTitle').textContent=name;
     el('dSub').textContent = el('scope').textContent.replace('Showing: ','Within: ');
     const body=el('dBody'); body.innerHTML='';
@@ -2190,6 +2204,31 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
       return {name:STATUS_LABELS[i],bal,nr,old,n:rs.reduce((a,c)=>a+(c[M.openClaims]||0),0),t:totals(rs)}; }).filter(r=>r.bal>0.5).sort((a,b)=>b.bal-a.bal); }
   const fnShows=r=>{ if(/^PAT\b/.test(r.name)) return 'Balance moved to the patient.'; const s=r.bal?r.nr/r.bal:0; const paid=r.t.billed?r.t.payments/r.t.billed:0;
     if(s>=0.85) return 'No insurer payment or adjustment is posted on these claims: still waiting for an answer.'; if(s<=0.2) return `The insurer has answered (${fmt.pct(paid)} of billed paid so far) and this is what remains.`; return `Mixed: ${fmt.pct(s)} of this balance has no insurer answer posted.`; };
+  // Who must act on a claim in each status: the billing team's own sheet ("Category"). Statuses not on the part of the sheet received so far stay unclassified.
+  const RESP={'277A':'Payer','277F':'Payer','277P':'Payer','277RV':'Payer','997A':'Payer','72CL':'Payer','CHA':'Payer','42CR':'Payer','277R':'Billing team','277T':'Billing team','997':'Billing team','74UN':'Billing team','CHR':'Billing team','EPD':'Billing team','PAT':'Patient'};
+  const RESP_ORDER=['Billing team','Payer','Patient','Not on the sheet yet'];
+  function renderResp(rows){ const sec=el('respSection'); if(!sec) return; const col={'Billing team':css('--bad'),'Payer':css('--s1'),'Patient':css('--s2'),'Not on the sheet yet':css('--s-neutral')};
+    const who=c=>RESP[D.dims.status[c[K.status]]]||'Not on the sheet yet'; const open=rows.filter(c=>c[M.balanceDue]>0.005||(c[M.openClaims]||0)>0);
+    const bands=['0–30 days','31–60 days','61–90 days','91–120 days','121–180 days','Over 180 days'];
+    const g={}; RESP_ORDER.forEach(w=>g[w]={name:w,n:0,bal:0,old:0,band:bands.map(()=>0)}); const st={};
+    open.forEach(c=>{ const w=who(c), o=g[w], b=c[M.balanceDue], n=c[M.openClaims]||0, a=Math.min(5,c[K.aging]); o.n+=n; o.bal+=b; o.band[a]+=b; if(a>4) o.old+=b;
+      const k=c[K.status]; const x=st[k]=st[k]||{code:D.dims.status[k],name:STATUS_LABELS[k],who:w,n:0,bal:0,band:bands.map(()=>0),nb:bands.map(()=>0)}; x.n+=n; x.bal+=b; x.band[a]+=b; x.nb[a]+=n; });
+    const tot=RESP_ORDER.reduce((a,w)=>a+g[w].bal,0), totN=RESP_ORDER.reduce((a,w)=>a+g[w].n,0);
+    el('respHint').textContent=`Every claim with a balance still due (${fmt.int(totN)} claims, ${fmt.usd(tot)}), by the status it has in eCW today and by who has to make the next move according to the billing team’s status sheet. Follows every filter.`;
+    el('respKpis').dataset.src='eCW report 361.05 (claims) · billing team status sheet';
+    const tip={'Billing team':'rejected, denied, underpaid or timed out: the billing team corrects, appeals or resubmits','Payer':'received or in process at the insurer: follow up if it stays too long','Patient':'balance moved to the patient: statements and payment plans','Not on the sheet yet':'statuses that are not on the part of the sheet received so far'};
+    tiles(el('respKpis'),RESP_ORDER.filter(w=>g[w].n||g[w].bal>0.5).map(w=>({l:w==='Billing team'?'Billing team must act':w==='Payer'?'Waiting on the payer':w==='Patient'?'Patient owes':w,v:fmt.int(g[w].n)+' claims',d:`${fmt.usd(g[w].bal)} still due · ${fmt.usd(g[w].old)} over 180 days · ${tip[w]}`})));
+    const ch=el('respChart'); ch.innerHTML=''; const mx=Math.max(...bands.map((_,i)=>RESP_ORDER.reduce((a,w)=>a+g[w].band[i],0)),1);
+    const lg=h('div',{class:'trend-legend',style:'margin:0 0 10px'}); RESP_ORDER.filter(w=>g[w].bal>0.5).forEach(w=>{ const it=h('span',{class:'trend-leg'}); it.append(h('i',{class:'swatch',style:'background:'+col[w]}),h('span',{text:w}),h('strong',{text:fmt.usd(g[w].bal)})); lg.append(it); }); ch.append(lg);
+    bands.forEach((b,i)=>{ const t=RESP_ORDER.reduce((a,w)=>a+g[w].band[i],0); const row=h('div',{style:'display:grid;grid-template-columns:120px 1fr 110px;gap:12px;align-items:center;margin:6px 0;font-size:13px'}); const bar=h('div',{class:'stack',style:'margin:0;height:24px;background:none;width:'+Math.max(0.5,t/mx*100)+'%'});
+      RESP_ORDER.forEach(w=>{ const v=g[w].band[i]; if(v<=0.5) return; const d=h('div',{style:`flex:${v} 1 0;background:${col[w]};cursor:default`}); hoverable(d,b,[[w,fmt.usd(v)],['Share of this age band',fmt.pct(t?v/t:NaN)]]); bar.append(d); });
+      row.append(h('span',{text:b}),h('div',{},bar),h('strong',{style:'text-align:right',text:fmt.usd(t)})); ch.append(row); });
+    const list=Object.values(st).filter(x=>x.bal>0.5||x.n).sort((a,b)=>RESP_ORDER.indexOf(a.who)-RESP_ORDER.indexOf(b.who)||b.bal-a.bal); const mb=Math.max(...list.map(x=>x.bal),1);
+    const pill=w=>h('span',{class:'pill '+(w==='Billing team'?'crit':w==='Payer'?'':w==='Patient'?'good':'todo'),text:w});
+    table(el('respTable'),[{label:'Who must act',render:x=>x._class?'':pill(x.who)},{label:'Claim status',key:'name'},{label:'Open claims',num:1,render:x=>fmt.int(x.n)},{label:'Balance due',num:1,render:x=>h('strong',{text:fmt.usd(x.bal)})},{label:'',render:x=>x._class?'':inlineBar(x.bal,mb)},
+      {label:'0–60 days',num:1,render:x=>x.band[0]+x.band[1]>0.5?fmt.usd(x.band[0]+x.band[1]):'–'},{label:'61–120 days',num:1,render:x=>x.band[2]+x.band[3]>0.5?fmt.usd(x.band[2]+x.band[3]):'–'},{label:'121–180 days',num:1,render:x=>x.band[4]>0.5?fmt.usd(x.band[4]):'–'},{label:'Over 180 days',num:1,render:x=>x.band[5]>0.5?h('span',{class:'pill crit',text:fmt.usd(x.band[5])}):'–'}],
+      [...list,{name:'Total',_class:'total',n:totN,bal:tot,band:bands.map((_,i)=>RESP_ORDER.reduce((a,w)=>a+g[w].band[i],0))}],{all:1,empty:'No open claims in this selection.',onRow:x=>{ if(!x._class) openDetail('status',x.code); }});
+    el('respNote').innerHTML=`<strong>How to read it.</strong> “Who must act” comes from the billing team’s sheet of claim statuses (column Category): <em>Billing team</em> for rejected, denied, timed-out and underpaid claims, <em>Payer</em> for claims the insurer or the clearinghouse has received and is processing. Only the part of the sheet received so far is loaded; the other statuses show as “Not on the sheet yet” until the full sheet is in. <strong>Dates:</strong> the age here counts from the date of service. The date the claim was submitted and the date its status last changed are not in this eCW report yet.`; }
   function renderFunnel(rows){
     const sec=el('funnelSection'); if(!sec) return; const r=funnelBlock(el('funnel'),rows,true); if(!r) return;
     el('funnelHint').textContent=`The ${fmt.usd(r.tot)} still due, sorted by what has happened to each claim so far. “No response” means eCW shows no insurer payment, adjustment or write-off on the claim. Click a line to see the payers and services behind it. Follows every filter.`;
