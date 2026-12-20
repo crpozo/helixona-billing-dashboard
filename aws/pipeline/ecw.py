@@ -108,7 +108,10 @@ class Session:
         if not (url and user and password): raise EcwError("the eBO address, user or password is missing")
         self.base = url.rstrip("/"); self.jar = http.cookiejar.CookieJar(); self.lock = threading.Lock()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
-        self._call("GET", "/")
+        first, _, page = self._call("GET", "/")
+        if first >= 400:        # the service itself is not answering: nothing was typed yet, so it is not the password
+            down = b"Under Maintenance" in (page or b"")
+            raise EcwError(f"eBO is not answering{' (it shows its “under maintenance” page)' if down else ''} (answer {first}), before any sign-in. The user and password were not tried")
         body = {"parameters": [{"name": "CAMNamespace", "value": "eBO"}, {"name": "h_CAM_action", "value": "logonAs"},
                                {"name": "CAMUsername", "value": user}, {"name": "CAMPassword", "value": password}]}
         status, _, _ = self._call("POST", "/v1/login", body)
