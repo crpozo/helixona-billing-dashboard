@@ -485,7 +485,7 @@ def reminder_mail(summary, url=""):
     others = [o for o in summary.get("statuses", []) if o["who"] == "Payer" and o["over30"]]
     wait = (f"<p>Waiting on the payer for more than 30 days in the same status: {sum(o['over30'] for o in others):,} claims "
             f"({', '.join(esc(o['name']) for o in others[:6])}). Worth a follow-up call.</p>") if others else ""
-    link = f'<p><a href="{esc(url)}">Open the dashboard</a>: Billing, “Open claims by who must act”. The claim-by-claim list is the sheet “Billing team to act” of the Worklist.</p>' if url else ""
+    link = f'<p><a href="{esc(url.rstrip('/') + '/claims')}">Open the claims page</a>. The claim-by-claim list is the sheet “Billing team to act” of the Worklist.</p>' if url else ""
     html = (f"<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a\"><p>Claims waiting for the billing team, from the eCW report of {datetime.date.fromisoformat(summary['asOf']):%b %d, %Y}.</p>"
             f"<p><strong>{n:,} claims</strong> with <strong>{money(bal)}</strong> still due are in a status that is the billing team’s to work (denied, rejected, underpaid or timed out)."
             + (f" <strong>{stuck:,}</strong> of them have not changed status in more than 14 days." if stuck else "") + "</p>"

@@ -57,7 +57,7 @@ SECURITY = {"Strict-Transport-Security": "max-age=31536000; includeSubDomains", 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' {b}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' {b}; form-action 'self' {b}; "
        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'").format(b=BUCKET_ORIGIN)
-PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html", "/connections")
+PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html", "/connections", "/claims")
 PIPELINE = os.environ.get("PIPELINE_FUNCTION", "")
 LAMBDA = boto3.client("lambda", endpoint_url=os.environ.get("LAMBDA_ENDPOINT_URL") or None)
 
@@ -291,6 +291,8 @@ def route(event):
         return as_json({"error": {"code": "unauthenticated", "message": "Not signed in"}}, 401)
     email = session["email"]
     if path in ("", "/", "/index.html"): return send_object("site/index.html", headers, head=head)
+    if path == "/claims": return send_object("site/index.html", headers, head=head)      # the billing team's page: the same file shows only the claims to work; nothing links to it
+    if path in ("/claims/", "/claims.html"): return respond(302, b"", headers={"Location": "/claims"})
     if path in ("/upload", "/upload/", "/upload.html"): return send_object("site/upload.html", headers, head=head)
     if path == "/api/me": return as_json({"email": email, "name": session["name"]})
     if path == "/connections": return send_object("site/connections.html", headers, head=head)

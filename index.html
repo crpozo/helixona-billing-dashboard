@@ -412,7 +412,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   </div>
 </div>
 <div class="wrap">
-  <section class="filters" aria-label="Filters" data-tab="billing appointments finance journey marketing">
+  <section class="filters" aria-label="Filters" data-tab="billing appointments finance journey marketing claims">
     <label>Period <div class="ms period" id="fPeriod"></div></label>
     <label>Payer <div class="ms" id="fPayer"></div></label>
     <label>Provider <div class="ms" id="fProvider"></div></label>
@@ -595,7 +595,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     <div class="note" id="funnelNote"></div>
   </section>
 
-  <section class="card section" id="respSection" data-tab="billing">
+  <section class="card section" id="respSection" data-tab="claims">
     <div class="card-head">
       <div><div class="eyebrow" style="color:var(--gold-2)">Billing team</div><h2>Open claims by who must act</h2><p class="hint" id="respHint"></p></div>
     </div>
@@ -2006,13 +2006,16 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   // =====================================================================================================
   // Company overview: tabs, collapsible sections and the views added for the monthly reporting dashboard
   // =====================================================================================================
-  const TABS=[['billing','Billing'],['appointments','Appointments'],['finance','Finance'],['marketing','Marketing / Inquiries'],['journey','New patients & 9-month program']];
+  // The claims page of the billing team is this same file opened at /claims: only that section, no tabs. It is not linked from the dashboard.
+  const CLAIMS_PAGE=/^\/claims\b/.test(location.pathname)||/[?&]page=claims\b/.test(location.search);
+  const TABS=CLAIMS_PAGE?[['claims','Claims to work']]:[['billing','Billing'],['appointments','Appointments'],['finance','Finance'],['marketing','Marketing / Inquiries'],['journey','New patients & 9-month program']];
+  if(CLAIMS_PAGE){ document.body.classList.add('claims-only'); document.title='Helixona · Claims to work'; const t=document.querySelector('header.top h1'); if(t) t.textContent='Claims to work'; const ai=el('aiBtn'); if(ai) ai.hidden=true; el('tabs').hidden=true; }
   let activeTab='billing';
   // Finance (bank and QuickBooks figures) is shown only once the private site says this person belongs to its group
   let financeOK=location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   window.allowFinance=()=>{ financeOK=true; const b=document.querySelector('#tabs button[data-t="finance"]'); if(b) b.hidden=false; if(decodeURIComponent(location.hash.slice(1))==='finance') showTab('finance',{keepHash:true,noScroll:true}); };
   function showTab(t, opts={}){
-    if(!TABS.some(x=>x[0]===t)||(t==='finance'&&!financeOK)) t='billing'; activeTab=t;
+    if(!TABS.some(x=>x[0]===t)||(t==='finance'&&!financeOK)) t=TABS[0][0]; activeTab=t;
     document.querySelectorAll('[data-tab]').forEach(n=>n.classList.toggle('tab-off', !n.dataset.tab.split(' ').includes(t)));
     document.querySelectorAll('#tabs button').forEach(b=>{ const on=b.dataset.t===t; b.classList.toggle('on',on); b.setAttribute('aria-selected',String(on)); });
     if(!opts.keepHash){ try{ history.replaceState(null,'','#'+t); }catch(e){} }
@@ -2020,7 +2023,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   }
   (function(){ const nav=el('tabs'); TABS.forEach(([k,n])=>{ const b=h('button',{type:'button',role:'tab','data-t':k,text:n}); if(k==='finance') b.hidden=!financeOK; b.onclick=()=>showTab(k); nav.append(b); });
     // A link or address that points at a section opens the tab that holds it.
-    const go=()=>{ const id=decodeURIComponent(location.hash.slice(1)); if(!id) return showTab('billing',{keepHash:true,noScroll:true}); if(TABS.some(x=>x[0]===id)) return showTab(id,{keepHash:true,noScroll:true});
+    const go=()=>{ const id=decodeURIComponent(location.hash.slice(1)); if(!id||CLAIMS_PAGE) return showTab(TABS[0][0],{keepHash:true,noScroll:true}); if(TABS.some(x=>x[0]===id)) return showTab(id,{keepHash:true,noScroll:true});
       const node=document.getElementById(id); if(!node) return showTab('billing',{keepHash:true,noScroll:true}); const holder=node.closest('[data-tab]'); showTab(holder?holder.dataset.tab.split(' ')[0]:activeTab,{keepHash:true,noScroll:true});
       const card=node.closest('.card.collapsed'); if(card) card.classList.remove('collapsed'); setTimeout(()=>node.scrollIntoView({block:'start'}),30); };
     addEventListener('hashchange',go); go(); })();
@@ -2043,6 +2046,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
         if(e.target.closest('.legend, select, a, input, label, button:not(.col-btn)')) return; flip(); });
       card.addEventListener('mousedown',e=>{ if(e.detail>1&&onStrip(e)&&!e.target.closest('select, input, textarea')) e.preventDefault(); });   // a double-click on the strip does not select words
       head.append(btn); set(!open[key]); });
+    if(CLAIMS_PAGE){ const c=el('respSection'); if(c){ c.classList.remove('collapsed'); const b=c.querySelector(':scope > .card-head > .col-btn'); if(b) b.setAttribute('aria-expanded','true'); } }
     const all=shut=>{ document.querySelectorAll('.wrap .card.collapsible').forEach(card=>{ const holder=card.closest('[data-tab]'); if(holder&&holder.classList.contains('tab-off')) return; card.classList.toggle('collapsed',shut); const b=card.querySelector(':scope > .card-head > .col-btn'); if(b) b.setAttribute('aria-expanded',String(!shut)); const k=card.id||card.querySelector('h2').textContent.trim(); if(shut) delete open[k]; else open[k]=1; }); keep(); };
     el('colAll').onclick=()=>all(true); el('expAll').onclick=()=>all(false);
   }
@@ -2215,7 +2219,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
   const RESP={'277A':'Payer','277F':'Payer','277P':'Payer','277RV':'Payer','997A':'Payer','72CL':'Payer','CHA':'Payer','42CR':'Payer','277R':'Billing team','277T':'Billing team','997':'Billing team','74UN':'Billing team','CHR':'Billing team','EPD':'Billing team','PAT':'Patient'};
   const RESP_ORDER=['Billing team','Payer','Patient','Not on the sheet yet'];
   let CLAIM_AGE=null; window.setClaimAge=j=>{ CLAIM_AGE=j; render(); };
-  function renderResp(rows){ const sec=el('respSection'); if(!sec) return; const col={'Billing team':css('--bad'),'Payer':css('--s1'),'Patient':css('--s2'),'Not on the sheet yet':css('--s-neutral')};
+  function renderResp(rows){ const sec=el('respSection'); if(!sec) return; if(CLAIMS_PAGE) sec.classList.remove('collapsed'); const col={'Billing team':css('--bad'),'Payer':css('--s1'),'Patient':css('--s2'),'Not on the sheet yet':css('--s-neutral')};
     const who=c=>RESP[D.dims.status[c[K.status]]]||'Not on the sheet yet'; const open=rows.filter(c=>c[M.balanceDue]>0.005||(c[M.openClaims]||0)>0);
     const bands=['0–30 days','31–60 days','61–90 days','91–120 days','121–180 days','Over 180 days'];
     const g={}; RESP_ORDER.forEach(w=>g[w]={name:w,n:0,bal:0,old:0,band:bands.map(()=>0)}); const st={};
@@ -2649,7 +2653,7 @@ button.ghost.icon svg{width:18px;height:18px;display:block}
     fetch('api/status',opts).then(json).then(function(s){ if(s.worklist){ add('Worklist','private/worklist.xlsx','Excel workbook with the detail by patient: unlocked, unbilled and unpaid claims. Signed-in users only.'); box.insertBefore(box.querySelector('a.ghost[href="logout"]'),before); }
       rawReports(s.raw||[]); if(s.checksToEnter){ var a=document.getElementById('reconDetail'), o=document.getElementById('reconDetailOff'); if(a) a.hidden=false; if(o) o.hidden=true; } }).catch(function(){});
     // the eCW reports as they were received: patient-level files, offered only here, behind sign-in
-    var rawReports=function(list){ if(!list.length) return; var wraps=document.querySelectorAll('.wrap'); var card=document.createElement('div'); card.className='card'; card.style.marginTop='24px';
+    var rawReports=function(list){ if(!list.length||document.body.classList.contains('claims-only')) return; var wraps=document.querySelectorAll('.wrap'); var card=document.createElement('div'); card.className='card'; card.style.marginTop='24px';
       var hd=document.createElement('h2'); hd.textContent='Raw data: the eCW reports'; var p=document.createElement('p'); p.className='hint'; p.textContent='The reports exactly as they came out of eCW, one row per line, before anything is added up. They contain patient names: signed-in users only, and every download is recorded.';
       var t=document.createElement('table'); t.innerHTML='<thead><tr><th>Report</th><th>Received</th><th></th></tr></thead>'; var tb=document.createElement('tbody');
       list.forEach(function(r){ var tr=document.createElement('tr'); var a=document.createElement('a'); a.href=r.file; a.textContent='Download'; a.className='ghost'; [r.label,r.received].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.append(td); }); var td=document.createElement('td'); td.className='n'; td.append(a); tr.append(td); tb.append(tr); });
