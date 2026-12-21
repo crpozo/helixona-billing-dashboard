@@ -399,13 +399,8 @@ def refresh(event):
             try:
                 args = [os.path.join(SCRIPTS, "build_worklist.py"), claims, "--out", os.path.join(WORK, "worklist.xlsx")]
                 if visits: args += ["--visits", visits]
-                log = os.path.join(WORK, "claim_status.json"); fetch("private/claim_status.json", log)      # the day each claim took its status, kept from night to night
-                args += ["--status-log", log]
-                lock = current("visits_daily", os.path.join(WORK, "wl_lock"))
-                if lock: args += ["--lock-from", lock]
                 run(*args)
                 S3.upload_file(os.path.join(WORK, "worklist.xlsx"), BUCKET, "private/worklist.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
-                if os.path.exists(log): S3.upload_file(log, BUCKET, "private/claim_status.json", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/json"})
             except Exception as e:
                 messages.append(f"The worklist workbook could not be rebuilt ({str(e)[:160]}). The dashboard figures are not affected.")
 
