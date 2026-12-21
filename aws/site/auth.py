@@ -135,8 +135,17 @@ def may_see_finance(groups):
     return not FINANCE_GROUPS or bool(FINANCE_GROUPS & set(groups))
 
 
+CLAIMS_GROUPS = {g.strip() for g in os.environ.get("CLAIMS_GROUPS", "").split(",") if g.strip()}
+
+
 def may_enter(groups):
-    return not ALLOWED_GROUPS or bool(ALLOWED_GROUPS & set(groups))
+    return not ALLOWED_GROUPS or bool((ALLOWED_GROUPS | CLAIMS_GROUPS) & set(groups))
+
+
+def claims_only(groups):
+    """The billing team's group: its members see the claims page and nothing else of the dashboard. Someone who is also in a
+    group of the whole dashboard keeps the whole dashboard."""
+    return bool(ALLOWED_GROUPS) and bool(CLAIMS_GROUPS & set(groups)) and not (ALLOWED_GROUPS & set(groups))
 
 
 def outcome(email, r):

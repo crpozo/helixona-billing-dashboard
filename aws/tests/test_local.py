@@ -483,6 +483,20 @@ class SiteTests(Base):
         self.assertTrue(json.loads(body(self.get("/api/auth/session")))["finance"])
         self.assertNotIn(b"FINANCE_HIDDEN", raw(self.get("/finance.js")))
 
+    def test_the_claims_group_sees_only_the_claims_page(self):
+        self.auth.CLAIMS_GROUPS = {"claims"}
+        self.assertFalse(json.loads(body(self.get("/api/auth/session")))["claimsOnly"])                     # a member of the whole dashboard keeps it
+        self.assertEqual(self.get("/")["statusCode"], 200)
+        self.cookie = None; self.directory.users["karina@example.com"]["groups"] = ["claims"]; self.sign_in()
+        self.assertTrue(json.loads(body(self.get("/api/auth/session")))["claimsOnly"])
+        self.assertEqual(self.get("/claims")["statusCode"], 200)
+        r = self.get("/"); self.assertEqual((r["statusCode"], r["multiValueHeaders"]["Location"]), (302, ["/claims"]))
+        self.assertEqual(self.get("/upload")["statusCode"], 302)
+        for p in ("/api/upload-url", "/api/connections", "/private/checks_to_enter.csv", "/reports/weekly_2026-11-23.html", "/upload.js"):
+            self.assertEqual(self.get(p)["statusCode"], 403, p)
+        self.assertIn(b"FINANCE_HIDDEN", raw(self.get("/finance.js"))); self.assertEqual(raw(self.get("/inquiries.js")), b"window.INQUIRIES_DATA = null;")
+        self.assertIn(self.get("/data.js")["statusCode"], (200, 302))            # the figures the page reads (a large file is handed over by a short-lived link)
+
     def test_status_and_plain_events(self):
         self.assertIsNone(json.loads(body(self.get("/api/status")))["refreshedAt"])
         session = json.loads(body(self.get("/api/auth/session")))

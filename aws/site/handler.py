@@ -57,6 +57,9 @@ SECURITY = {"Strict-Transport-Security": "max-age=31536000; includeSubDomains", 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' {b}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' {b}; form-action 'self' {b}; "
        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'").format(b=BUCKET_ORIGIN)
+# what a member of the claims group may ask for: the page, its figures, the logo and the claim-by-claim workbook
+CLAIMS_MAY = ("/claims", "/api/me", "/api/status", "/data.js", "/checks.js", "/finance.js", "/inquiries.js", "/logo-on-dark.png", "/logo-on-light.png",
+              "/reports/claims_summary.json", "/private/worklist.xlsx")
 PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html", "/connections", "/claims")
 PIPELINE = os.environ.get("PIPELINE_FUNCTION", "")
 LAMBDA = boto3.client("lambda", endpoint_url=os.environ.get("LAMBDA_ENDPOINT_URL") or None)
@@ -281,7 +284,7 @@ def route(event):
     if path == "/api/auth/session":
         if not session: return as_json({"error": {"code": "unauthenticated", "message": "Not signed in"}}, 401)
         return as_json({"email": session["email"], "name": session["name"], "expiresAt": session["expires"], "idleTimeoutSeconds": auth.IDLE,
-                        "finance": auth.may_see_finance(session.get("groups") or [])})
+                        "finance": auth.may_see_finance(session.get("groups") or []), "claimsOnly": auth.claims_only(session.get("groups") or [])})
 
     # ---- everything below needs a session ----
     if not session:
@@ -290,6 +293,9 @@ def route(event):
             return respond(302, b"", headers={"Location": to})
         return as_json({"error": {"code": "unauthenticated", "message": "Not signed in"}}, 401)
     email = session["email"]
+    if auth.claims_only(session.get("groups") or []):       # the billing team: the claims page, what it reads and the worklist; nothing else
+        if path in PAGES and path != "/claims" or path in ("/claims/", "/claims.html"): return respond(302, b"", headers={"Location": "/claims"})
+        if path not in CLAIMS_MAY: return as_json({"error": {"code": "forbidden", "message": "Not available to this account"}}, 403)
     if path in ("", "/", "/index.html"): return send_object("site/index.html", headers, head=head)
     if path == "/claims": return send_object("site/index.html", headers, head=head)      # the billing team's page: the same file shows only the claims to work; nothing links to it
     if path in ("/claims/", "/claims.html"): return respond(302, b"", headers={"Location": "/claims"})
@@ -304,6 +310,8 @@ def route(event):
         try: return respond(200, S3.get_object(Bucket=BUCKET, Key="status.json")["Body"].read(), "application/json; charset=utf-8")
         except ClientError: return as_json({"refreshedAt": None, "messages": ["No refresh has run yet."]})
     rel = path.lstrip("/")
+    if rel == "inquiries.js" and auth.claims_only(session.get("groups") or []):       # the page asks for it; the billing team gets none of it
+        return respond(200, b"window.INQUIRIES_DATA = null;", "application/javascript; charset=utf-8", headers={"Cache-Control": "no-store"})
     if rel == "finance.js" and not auth.may_see_finance(session.get("groups") or []):       # the Finance tab is for its own group only
         return respond(200, b"window.FINANCE_DATA = null; window.FINANCE_HIDDEN = true;", "application/javascript; charset=utf-8", headers={"Cache-Control": "no-store"})
     if not SAFE_PATH.match(rel) or ".." in rel or "//" in rel:

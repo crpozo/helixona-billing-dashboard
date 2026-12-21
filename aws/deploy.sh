@@ -155,7 +155,7 @@ if ! aws cloudformation deploy --stack-name "$STACK" --template-file aws/templat
   --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
   --parameter-overrides \
     "DomainName=$DOMAIN" "CertificateArn=$CERT" "VpcId=$VPC" "SubnetIds=$SUBNETS" \
-    "AuthPoolId=$S_POOL" "AuthPoolRegion=$POOL_REGION" "AuthClientId=$S_CLIENT" "SignInSecretArn=$SECRET_ARN" "AllowedGroups=$GROUPS_ALLOWED" "FinanceGroups=${FINANCE_GROUPS-finance}" \
+    "AuthPoolId=$S_POOL" "AuthPoolRegion=$POOL_REGION" "AuthClientId=$S_CLIENT" "SignInSecretArn=$SECRET_ARN" "AllowedGroups=$GROUPS_ALLOWED" "FinanceGroups=${FINANCE_GROUPS-finance}" "ClaimsGroups=${CLAIMS_GROUPS-claims}" \
     "PermissionsBoundaryArn=$BOUNDARY" \
     "SessionSeconds=${SESSION_SECONDS:-43200}" "SessionIdleSeconds=${SESSION_IDLE_SECONDS:-7200}" "TrustDeviceDays=${TRUST_DEVICE_DAYS:-365}" "AllowedCidr=${ALLOWED_CIDR:-0.0.0.0/0}" \
     "ArtifactBucket=$ART" "SiteCodeKey=$SITE_KEY" "PipelineCodeKey=$PIPE_KEY" \

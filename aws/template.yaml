@@ -57,6 +57,10 @@ Parameters:
     Type: String
     Default: dashboard
     Description: Groups of the directory whose members may open the dashboard, separated by commas. Empty lets in everyone who can sign in
+  ClaimsGroups:
+    Type: String
+    Default: claims
+    Description: Groups of the directory whose members see only the claims page of the billing team (/claims), separated by commas
   FinanceGroups:
     Type: String
     Default: finance
@@ -451,6 +455,7 @@ Resources:
           SIGN_IN_SECRET_ID: !Ref SignInSecretArn
           ALLOWED_GROUPS: !Ref AllowedGroups
           FINANCE_GROUPS: !Ref FinanceGroups
+          CLAIMS_GROUPS: !Ref ClaimsGroups
           SESSION_TABLE: !Ref SessionTable
           SESSION_IDLE_SECONDS: !Ref SessionIdleSeconds
           SESSION_ABSOLUTE_SECONDS: !Ref SessionSeconds
