@@ -159,7 +159,7 @@ if ! aws cloudformation deploy --stack-name "$STACK" --template-file aws/templat
     "PermissionsBoundaryArn=$BOUNDARY" \
     "SessionSeconds=${SESSION_SECONDS:-43200}" "SessionIdleSeconds=${SESSION_IDLE_SECONDS:-7200}" "TrustDeviceDays=${TRUST_DEVICE_DAYS:-365}" "AllowedCidr=${ALLOWED_CIDR:-0.0.0.0/0}" \
     "ArtifactBucket=$ART" "SiteCodeKey=$SITE_KEY" "PipelineCodeKey=$PIPE_KEY" \
-    "SesFrom=$SES_FROM" "SesRegion=${SES_REGION:-}" "ReportTo=${REPORT_TO:-}" "AlertTo=${ALERT_TO:-}" \
+    "SesFrom=$SES_FROM" "SesRegion=${SES_REGION:-}" "ReportTo=${REPORT_TO:-}" "AlertTo=${ALERT_TO:-}" "ClaimsReminderTo=${CLAIMS_REMINDER_TO:-}" \
     "WeeklyEmail=${WEEKLY_EMAIL:-disabled}" "ChecksFeedUrl=${CHECKS_FEED_URL:-}"
 then
   say "The stack could not be created or updated. What AWS reported:"

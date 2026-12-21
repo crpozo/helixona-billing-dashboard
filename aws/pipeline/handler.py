@@ -399,8 +399,15 @@ def refresh(event):
             try:
                 args = [os.path.join(SCRIPTS, "build_worklist.py"), claims, "--out", os.path.join(WORK, "worklist.xlsx")]
                 if visits: args += ["--visits", visits]
+                log = os.path.join(WORK, "claim_status.json"); fetch("private/claim_status.json", log)      # the day each claim took its status, kept from night to night
+                summary = os.path.join(WORK, "claims_summary.json")
+                args += ["--status-log", log, "--summary", summary]
+                lock = current("visits_daily", os.path.join(WORK, "wl_lock"))
+                if lock: args += ["--lock-from", lock]
                 run(*args)
                 S3.upload_file(os.path.join(WORK, "worklist.xlsx"), BUCKET, "private/worklist.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
+                if os.path.exists(log): S3.upload_file(log, BUCKET, "private/claim_status.json", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/json"})
+                if os.path.exists(summary): S3.upload_file(summary, BUCKET, "reports/claims_summary.json", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/json"})
             except Exception as e:
                 messages.append(f"The worklist workbook could not be rebuilt ({str(e)[:160]}). The dashboard figures are not affected.")
 
@@ -464,6 +471,51 @@ def weekly(event):
     return out
 
 
+def reminder_mail(summary, url=""):
+    """Subject and HTML of the reminder for the billing team: counts and balances by claim status, never a patient or a claim
+    number (the claim-by-claim list stays in the worklist, behind sign-in). None when the team has nothing to work."""
+    money = lambda v: f"${v:,.0f}"; esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;")
+    team = [o for o in summary.get("statuses", []) if o["who"] == "Billing team" and o["claims"]]
+    if not team: return None
+    n = sum(o["claims"] for o in team); bal = sum(o["balance"] for o in team); stuck = sum(o["over14"] for o in team)
+    since = datetime.date.fromisoformat(summary["statusDatesSince"])
+    cell = 'style="padding:6px 12px;border-bottom:1px solid #e7e2d8;text-align:right"'; left = cell.replace("text-align:right", "text-align:left")
+    rows = "".join(f"<tr><td {left}>{esc(o['code'])} · {esc(o['name'])}</td><td {cell}>{o['claims']:,}</td><td {cell}>{money(o['balance'])}</td>"
+                   f"<td {cell}>{o['over14']:,}</td><td {cell}>{o['over30']:,}</td><td {cell}>{o['over90service']:,}</td></tr>" for o in team)
+    others = [o for o in summary.get("statuses", []) if o["who"] == "Payer" and o["over30"]]
+    wait = (f"<p>Waiting on the payer for more than 30 days in the same status: {sum(o['over30'] for o in others):,} claims "
+            f"({', '.join(esc(o['name']) for o in others[:6])}). Worth a follow-up call.</p>") if others else ""
+    link = f'<p><a href="{esc(url)}">Open the dashboard</a>: Billing, “Open claims by who must act”. The claim-by-claim list is the sheet “Billing team to act” of the Worklist.</p>' if url else ""
+    html = (f"<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a\"><p>Claims waiting for the billing team, from the eCW report of {datetime.date.fromisoformat(summary['asOf']):%b %d, %Y}.</p>"
+            f"<p><strong>{n:,} claims</strong> with <strong>{money(bal)}</strong> still due are in a status that is the billing team’s to work (denied, rejected, underpaid or timed out)."
+            + (f" <strong>{stuck:,}</strong> of them have not changed status in more than 14 days." if stuck else "") + "</p>"
+            f"<table style=\"border-collapse:collapse;font-size:13px\"><tr><th {left}>Claim status</th><th {cell}>Claims</th><th {cell}>Balance due</th><th {cell}>Same status over 14 days</th>"
+            f"<th {cell}>Same status over 30 days</th><th {cell}>Over 90 days since service</th></tr>{rows}</table>"
+            f"<p style=\"color:#6b6b6b;font-size:12px\">Status changes are recorded since {since:%b %d, %Y}: a claim that was already in its status that day is not counted in the “same status” columns yet.</p>"
+            f"{wait}{link}<p style=\"color:#6b6b6b;font-size:12px\">This message carries totals only. It is sent automatically every Monday morning.</p></div>")
+    return f"Helixona claims to work: {n:,} claims, {money(bal)} with the billing team", html
+
+
+def claims_reminder(event):
+    """The Monday reminder to the billing team. Once per day, even if the schedule fires twice."""
+    to = [x.strip() for x in os.environ.get("CLAIMS_REMINDER_TO", "").split(",") if x.strip()]
+    today = local_now().date().isoformat(); marker = f"reports/claims_reminder_{today}.sent"
+    if not to or not os.environ.get("SES_FROM"): return {"mode": "claims-reminder", "sent": False, "reason": "no recipient set"}
+    if exists(marker) and not event.get("force"): return {"mode": "claims-reminder", "sent": False, "reason": "already sent today"}
+    os.makedirs(WORK, exist_ok=True); path = os.path.join(WORK, "claims_summary_mail.json")
+    if not fetch("reports/claims_summary.json", path): return {"mode": "claims-reminder", "sent": False, "reason": "no claim summary yet"}
+    with open(path, encoding="utf-8") as f: mail = reminder_mail(json.load(f), os.environ.get("HELIXONA_DASHBOARD_URL", ""))
+    if not mail: return {"mode": "claims-reminder", "sent": False, "reason": "nothing for the billing team to work"}
+    out = {"mode": "claims-reminder", "recipients": len(to), "subject": mail[0]}
+    if event.get("dryRun"): out.update(sent=False, reason="dry run")
+    else:
+        r = boto3.client("sesv2", region_name=os.environ.get("SES_REGION") or None).send_email(FromEmailAddress=os.environ["SES_FROM"], Destination={"ToAddresses": to},
+                Content={"Simple": {"Subject": {"Data": mail[0]}, "Body": {"Html": {"Data": mail[1]}}}})
+        out.update(sent=True, messageId=r["MessageId"])
+        S3.put_object(Bucket=BUCKET, Key=marker, Body=json.dumps(out).encode(), ServerSideEncryption="AES256")
+    print(json.dumps(out)); return out
+
+
 def alert(subject, text):
     to = [x.strip() for x in os.environ.get("ALERT_TO", "").split(",") if x.strip()]
     if not to or not os.environ.get("SES_FROM"): return
@@ -480,6 +532,8 @@ def handler(event, context=None):
     mode = event.get("mode") or "refresh"
     if mode in ("ecw", "ecw-report"):       # the download takes minutes and changes nothing by itself: it does not hold the lock
         return ecw_download(event, context)
+    if mode == "claims-reminder":       # reads the summary the last refresh left; it changes nothing
+        return claims_reminder(event)
     if not acquire_lock(int(os.environ.get("LOCK_WAIT_SECONDS", "540"))):
         if mode == "weekly":        # a skipped refresh is harmless; a skipped weekly e-mail is not, so somebody is told
             alert("Helixona dashboard: the weekly e-mail was not sent", "Another refresh was still running when the weekly e-mail was due, so it was not sent. "
