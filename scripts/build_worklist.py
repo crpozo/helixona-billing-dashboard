@@ -7,17 +7,40 @@ Sheets: Unlocked claims, Unbilled claims, Cash no charge, Not paid, Summary; wit
 (visits attended but left in IV Complete / IV in session / Check-In, so no claim was created). --prev-visits flags the new ones.
 The output contains patient information: keep it out of the repository and out of the public dashboard.
 """
-import argparse, collections, datetime, re, statistics, sys
+import argparse, collections, datetime, json, os, re, statistics, sys
 import openpyxl
-from build_data import first_rows        # an .xlsx export or the .csv that comes from eBO's report service
+from build_data import first_rows, note_locks, person        # an .xlsx export or the .csv that comes from eBO's report service
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
 LOCKED = {"IV Locked", "Check Out"}; CASH = {"Patient", "Self-Pay"}
 lab = lambda s: str(s or "").split(" : ")[-1].strip()
+# Who must act on a claim in each status: the billing team's own sheet (column Category), the part received so far.
+RESP = {"277A": "Payer", "277F": "Payer", "277P": "Payer", "277RV": "Payer", "997A": "Payer", "72CL": "Payer", "CHA": "Payer", "42CR": "Payer",
+        "277R": "Billing team", "277T": "Billing team", "997": "Billing team", "74UN": "Billing team", "CHR": "Billing team", "EPD": "Billing team", "PAT": "Patient"}
+
+
+def status_log(path, claims, as_of):
+    """Keeps, claim by claim, the day its status was first seen as it is now: eCW's report gives the status but not the date it
+    changed, so the date is taken by comparing one night's report with the next. A claim already in its status when the log
+    began has no date ("before <start>"). Returns the day the log began."""
+    old = {}
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f: old = json.load(f)
+    start = old.get("_started") or as_of.isoformat(); first = "_started" not in old; new = {"_started": start}
+    for d in claims:
+        was = old.get(str(d["no"]))
+        since = was[1] if was and was[0] == d["status"] else (None if first else as_of.isoformat())
+        new[str(d["no"])] = [d["status"], since]
+        d["since"] = datetime.date.fromisoformat(since) if since else None
+        d["in_status"] = (as_of - d["since"]).days if d["since"] else None
+        d["since_note"] = "" if since else f"before {datetime.date.fromisoformat(start):%m/%d/%Y}"
+    if path:
+        with open(path, "w", encoding="utf-8") as f: json.dump(new, f, separators=(",", ":"))
+    return datetime.date.fromisoformat(start)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
+    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--status-log", help="private JSON kept between runs: the day each claim took its present status"); ap.add_argument("--lock-from", help="13.07 by appointment date, status, type and patient: eCW's note-locked flag"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
     a = ap.parse_args()
     rows = first_rows(a.xlsx)
     hi = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r); H = list(rows[hi])
@@ -40,16 +63,27 @@ def main():
                  contr=sum(f(r, "contr") for r in rs), wo=sum(f(r, "wo") for r in rs), bal=sum(f(r, "ar") for r in rs), age=(as_of - sd).days)
         claims.append(d)
         if d["billed"] > 0: charged_days.add((d["acct"], sd))
+    for d in claims: d["who"] = RESP.get(d["status"], "Not on the sheet yet")
+    started = status_log(a.status_log, claims, as_of)
+    locks = note_locks(a.lock_from) if a.lock_from else None
+    def is_unlocked(d):       # eCW's own flag for the note when the visit report is given; the visit status otherwise
+        if locks:
+            who = person(d["patient"])
+            for o, k in zip(locks, ((who, d["service"], d["vstatus"], d["visit"]), (who, d["service"], d["visit"]), (who, d["service"]))):
+                n = o.get(k)
+                if n and (n[0] > 0) != (n[1] > 0): return n[1] > 0
+        return d["vstatus"] not in LOCKED
     gone = lambda d: d["vstatus"] in ("Cancelled", "No-Show", "Rescheduled") or d["vstatus"].startswith("Voice (CANC") or d["vstatus"].startswith("Cancel")
     live = [d for d in claims if not gone(d)]
     for d in live: d["same"] = "Yes" if d["billed"] <= 0 and (d["acct"], d["service"]) in charged_days else ""
-    unlocked = sorted([d for d in live if d["vstatus"] not in LOCKED], key=lambda d: (d["resource"], d["service"]))
+    unlocked = sorted([d for d in live if is_unlocked(d)], key=lambda d: (d["resource"], d["service"]))
     unbilled = sorted([d for d in live if d["billed"] <= 0 and d["payer"] not in CASH], key=lambda d: d["service"], reverse=True)
     cash0 = sorted([d for d in live if d["billed"] <= 0 and d["payer"] in CASH], key=lambda d: d["service"], reverse=True)
     notpaid = sorted([d for d in claims if d["bal"] > 0.005], key=lambda d: -d["bal"])
+    team = sorted([d for d in notpaid if d["who"] == "Billing team"], key=lambda d: (-(d["in_status"] if d["in_status"] is not None else 10**6), -d["bal"]))
     wb = openpyxl.Workbook(); head = Font(bold=True, color="FFFFFF"); fill = PatternFill("solid", fgColor="1A1A1A")
     COLS = [("Claim No", "no", 10), ("Patient", "patient", 26), ("Acct No", "acct", 10), ("Service date", "service", 13), ("Claim date", "claim", 13), ("Age (days)", "age", 10),
-            ("Payer", "payer", 30), ("Service", "visit", 26), ("Visit status", "vstatus", 14), ("Claim status", "status", 12), ("Resource / team", "resource", 24),
+            ("Payer", "payer", 30), ("Service", "visit", 26), ("Visit status", "vstatus", 14), ("Claim status", "status", 12), ("Who must act", "who", 16), ("In this status since", "since", 13), ("Days in this status", "in_status", 10), ("Status date note", "since_note", 18), ("Resource / team", "resource", 24),
             ("Provider", "provider", 22), ("Billed", "billed", 12), ("Insurance paid", "ins_paid", 14), ("Patient paid", "pt_paid", 12), ("Contractual", "contr", 12),
             ("Write-off", "wo", 11), ("Balance due", "bal", 13)]
     def sheet(title, data, extra=()):
@@ -61,12 +95,13 @@ def main():
             for j, (_, k, _) in enumerate(cols, 1):
                 x = w.cell(row=i, column=j, value=d.get(k))
                 if k in ("billed", "ins_paid", "pt_paid", "contr", "wo", "bal"): x.number_format = '$#,##0.00;[Red]-$#,##0.00'
-                if k in ("service", "claim"): x.number_format = "mm/dd/yyyy"
+                if k in ("service", "claim", "since"): x.number_format = "mm/dd/yyyy"
         w.freeze_panes = "C2"; w.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{max(len(data) + 1, 2)}"
     s = wb.active; s.title = "Summary"; s.column_dimensions["A"].width = 46; s.column_dimensions["B"].width = 14; s.column_dimensions["C"].width = 16; s.column_dimensions["D"].width = 90
     lines = [("Helixona worklist from eCW report 361.05", "", "", ""), (f"Export as of {as_of:%b %d, %Y}. One row per claim. CONTAINS PATIENT INFORMATION: do not share outside the billing team.", "", "", ""), ("", "", "", ""),
              ("Sheet", "Claims", "Amount", "What it is"),
-             ("Unlocked claims", len(unlocked), sum(d["billed"] for d in unlocked), "Visit note not locked (not IV Locked / Check Out). Cancelled and no-show left out. Amount = already billed."),
+             ("Billing team to act", len(team), sum(d["bal"] for d in team), f"Claims with a balance whose status is the billing team's to work (denied, rejected, underpaid, timed out), longest in the same status first. Status dates are recorded since {started:%b %d, %Y}; a claim already in its status that day shows 'before' that date."),
+             ("Unlocked claims", len(unlocked), sum(d["billed"] for d in unlocked), "Visit note not locked in eCW" + (" (eCW's own flag for the note)" if locks else " (visit status other than IV Locked / Check Out)") + ". Cancelled and no-show left out. Amount = already billed."),
              ("Unbilled claims", len(unbilled), "", "Insurance payer, no charge on any line of the claim. 'Another claim billed that day' = Yes means the visit was probably billed under another claim."),
              ("Cash no charge", len(cash0), "", "Patient / self-pay claims with no charge: cash add-ons and program visits paid outside eCW. Not counted as unbilled."),
              ("Not paid", len(notpaid), sum(d["bal"] for d in notpaid), "Every claim with a balance still due, largest first. Amount = balance due.")]
@@ -75,7 +110,7 @@ def main():
             x = s.cell(row=i, column=j, value=v)
             if i in (1, 4): x.font = Font(bold=True)
             if j == 3 and isinstance(v, (int, float)): x.number_format = '$#,##0'
-    sheet("Unlocked claims", unlocked); sheet("Unbilled claims", unbilled, [("Another claim billed that day", "same", 16)])
+    sheet("Billing team to act", team); sheet("Unlocked claims", unlocked); sheet("Unbilled claims", unbilled, [("Another claim billed that day", "same", 16)])
     sheet("Cash no charge", cash0, [("Another claim billed that day", "same", 16)]); sheet("Not paid", notpaid)
     gap_note = ""
     if a.visits:
