@@ -492,12 +492,12 @@ def reminder_mail(summary, url=""):
             f"<table style=\"border-collapse:collapse;font-size:13px\"><tr><th {left}>Claim status</th><th {cell}>Claims</th><th {cell}>Balance due</th><th {cell}>Same status over 14 days</th>"
             f"<th {cell}>Same status over 30 days</th><th {cell}>Over 90 days since service</th></tr>{rows}</table>"
             f"<p style=\"color:#6b6b6b;font-size:12px\">Status changes are recorded since {since:%b %d, %Y}: a claim that was already in its status that day is not counted in the “same status” columns yet.</p>"
-            f"{wait}{link}<p style=\"color:#6b6b6b;font-size:12px\">This message carries totals only. It is sent automatically every Monday morning.</p></div>")
+            f"{wait}{link}<p style=\"color:#6b6b6b;font-size:12px\">This message carries totals only. It is sent automatically every morning.</p></div>")
     return f"Helixona claims to work: {n:,} claims, {money(bal)} with the billing team", html
 
 
 def claims_reminder(event):
-    """The Monday reminder to the billing team. Once per day, even if the schedule fires twice."""
+    """The morning reminder to the billing team. Once per day, even if the schedule fires twice."""
     to = [x.strip() for x in os.environ.get("CLAIMS_REMINDER_TO", "").split(",") if x.strip()]
     today = local_now().date().isoformat(); marker = f"reports/claims_reminder_{today}.sent"
     if not to or not os.environ.get("SES_FROM"): return {"mode": "claims-reminder", "sent": False, "reason": "no recipient set"}

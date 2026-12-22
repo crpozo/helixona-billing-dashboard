@@ -73,6 +73,9 @@ def reports(today, start="2021-01-01"):
         # every payment posted in eCW with its own dates, so money can be counted by the day it was paid and not only by the date of service
         "payments": {"id": "i99DB750D958B4A9DA2BD6C9A70C050D1", "range": (start, today), "params":
                      [("filter_charges", "Service Date"), ("tran_type", "Unassociated")] + groups(["Payer Name", "Visit Type"], 4, 3)},
+        # every time a claim was sent to a payer (123.06): the day it was first and last submitted, electronic or on paper
+        "submissions": {"id": "i8DFA30A079B8497D806B452CB8D70BEE", "range": (start, today), "params":
+                        [("Date Filter", "Submission Date")] + groups(["Facility"], 4, 3) + multi("submissiontype", ["Electronic", "Paper"]) + [("ED Variable", "No")]},
         # who was booked where: one line per day, room or provider, type, status, booked the same day or not, and who created it. No patient.
         "schedule": {"id": "i18E382EF36654DE48AA464B53585EC33", "range": (max(start, "2026-01-01"), today), "params": VISIT_BASE + [("count", "Visit Count")]
                      + groups(["Appointment Date", "Resource Provider", "Visit Type", "Visit Status", "Same Day Visit", "Created By / User"], 6)},

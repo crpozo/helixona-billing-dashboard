@@ -105,7 +105,7 @@ Parameters:
   ClaimsReminderTo:
     Type: String
     Default: ''
-    Description: Who receives the Monday reminder of the claims the billing team has to work, separated by commas. Empty sends nothing
+    Description: Who receives the morning reminder of the claims the billing team has to work, separated by commas. Empty sends nothing
   WeeklyEmail:
     Type: String
     Default: disabled
@@ -654,8 +654,8 @@ Resources:
     Type: AWS::Scheduler::Schedule
     Properties:
       Name: !Sub '${AWS::StackName}-claims-reminder'
-      Description: Mondays at 7:00 am California time - e-mail the billing team the claims that are theirs to work (totals only)
-      ScheduleExpression: cron(0 7 ? * MON *)
+      Description: Every morning at 7:00 am California time - e-mail the billing team the claims that are theirs to work (totals only)
+      ScheduleExpression: cron(0 7 * * ? *)
       ScheduleExpressionTimezone: America/Los_Angeles
       FlexibleTimeWindow:
         Mode: 'OFF'
