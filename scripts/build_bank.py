@@ -125,8 +125,9 @@ def main():
     covered = lambda d: any(s['start'] <= d <= s['end'] for s in summaries)
     ends = [s['end'] for s in summaries] + [base.get('statementEnd') or max([c['date'] for c in base['cells'] if c['month'] in base['months']] or [''])]
     statement_end = max(ends)
+    spans = [(min(r['date'] for r in rep), max(r['date'] for r in rep)) for rep in reports if rep]      # a weekly report replaces only its own days: the earlier weeks stay
     for c in base['cells']:
-        if not covered(c['date']) and (c['date'] <= statement_end or not reports): add(c['month'], c['week'], c['date'], c['cat'], c['source'], c['n'], c['amount'])
+        if not covered(c['date']) and (c['date'] <= statement_end or not any(x <= c['date'] <= y for x, y in spans)): add(c['month'], c['week'], c['date'], c['cat'], c['source'], c['n'], c['amount'])
     for r in rows: add(r['month'], r['week'], r['date'], r['cat'], r['source'], 1, r['amount'])
     # the weekly report fills the days after the last statement; inside a statement it is only a cross-check
     seen = {}

@@ -37,6 +37,11 @@ class DepositReport(unittest.TestCase):
         self.assertEqual(b["statementTotals"], {"2026-11": {"deposits": 500.0, "debits": 400.0}})     # the fee is not a deposit, and money out stays per statement
         self.assertNotIn("000000", json.dumps(b))                                                      # no account number in what is published
 
+    def test_a_weekly_report_keeps_the_weeks_before_it(self):
+        b = self.build([cell("2026-11-30", 500.0), cell("2026-11-27", 40.0), cell("2026-12-08", 66.0)], statementEnd="2026-11-20")
+        by = {c["date"]: c["amount"] for c in b["cells"] if c["date"] in ("2026-11-27", "2026-12-08")}
+        self.assertEqual(by, {"2026-11-27": 40.0, "2026-12-08": 66.0})       # days after the statement that this report does not cover
+
     def test_a_newer_report_replaces_the_earlier_one(self):
         b = self.build([cell("2026-11-30", 500.0), cell("2026-12-01", 77.0), cell("2026-12-03", 88.0)], statementEnd="2026-11-30")
         self.assertEqual(round(sum(c["amount"] for c in b["cells"] if c["date"] > "2026-11-30"), 2), 1550.5)

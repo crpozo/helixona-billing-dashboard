@@ -194,6 +194,22 @@ if [ -f data.js ]; then
   if [ ! -f build/live_data.js ] || [ -z "$LIVE" ] || [[ "$MINE" > "$LIVE" ]]; then
     aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store data.js "s3://$BUCKET/site/data.js"; echo "   data.js: published from the repository (as of ${MINE:-unknown})"
   else echo "   data.js: kept the one already in the bucket (as of $LIVE; the repository has ${MINE:-none})"; fi
+  # the bank figures are loaded by hand into the repository's file: when they reach further than the live ones, they alone are
+  # carried into the live file, so a newer nightly build is not replaced by an older one
+  if [ -f build/live_data.js ] && [[ ! "$MINE" > "$LIVE" ]]; then
+    if python3 - data.js build/live_data.js build/merged_data.js <<'PY'
+import json, sys
+def load(p):
+    s = open(p, encoding="utf-8").read(); i = s.index("window.BILLING_DATA = ") + 22; return s[:i], json.loads(s[i:s.rindex(";")])
+(_, mine), (head, live) = load(sys.argv[1]), load(sys.argv[2])
+a, b = (mine.get("bank") or {}).get("lastDate") or "", (live.get("bank") or {}).get("lastDate") or ""
+if not a > b: sys.exit(1)
+live["bank"] = mine["bank"]
+open(sys.argv[3], "w", encoding="utf-8").write(head + json.dumps(live, separators=(",", ":")) + ";\n")
+PY
+    then aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store build/merged_data.js "s3://$BUCKET/site/data.js"; echo "   data.js: bank figures updated from the repository"; fi
+    rm -f build/merged_data.js
+  fi
   rm -f build/live_data.js
 fi
 for f in checks.js; do
