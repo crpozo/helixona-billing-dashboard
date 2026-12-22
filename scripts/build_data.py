@@ -430,6 +430,40 @@ def visits_daily(path, span=None, pay=None):
             "journey": {p: {t: [len(x[0]), len(x[1]), len((x[0] - x[1]) & x[2])] for t, x in sorted(v.items())} for p, v in sorted(jour.items())}}
 
 
+def submission_dates(path):
+    """eCW 123.06, every time a claim was sent to a payer: {claim number: (first day sent, last day sent, times sent)}."""
+    rows = first_rows(path); hi = next(i for i, r in enumerate(rows) if "Claim No" in r and "Submission Date" in r); H = list(rows[hi])
+    no, sd = H.index("Claim No"), H.index("Submission Date"); out = {}
+    for r in rows[hi + 1:]:
+        if len(r) <= max(no, sd) or r[no] is None or not hasattr(r[sd], "date"): continue
+        d = r[sd].date(); k = str(r[no]); o = out.get(k)
+        out[k] = (min(o[0], d), max(o[1], d), o[2] + 1) if o else (d, d, 1)
+    return out
+
+
+def build_submissions(path, claims_path, as_of=None):
+    """How long claims take to go out: insurance claims with a charge, by month of service and payer -
+    [month, payer, claims, sent to the payer, days from service to first submission (sum), sent more than 30 days after the service,
+    sent more than once]. No claim or patient identity."""
+    sub = submission_dates(path)
+    rows = first_rows(claims_path); hi = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r); H = list(rows[hi])
+    c = {k: H.index(v) for k, v in dict(payer="Payer Name", sd="Service Date", no="Claim No", billed="Billed Charge").items()}
+    ff = None; best = {}
+    for r in rows[hi + 1:]:
+        if r[c["payer"]] is not None: ff = r[c["payer"]]
+        if r[c["no"]] is None or not hasattr(r[c["sd"]], "date"): continue
+        b = r[c["billed"]] or 0; k = str(r[c["no"]])
+        if k not in best or b > best[k][0]: best[k] = (b, clean(ff), r[c["sd"]].date())
+    cells = collections.defaultdict(lambda: [0, 0, 0, 0, 0])
+    for k, (b, payer, d) in best.items():
+        if b <= 0 or payer in ("Patient", "Self-Pay"): continue
+        v = cells[(d.strftime("%Y-%m"), payer)]; v[0] += 1; s = sub.get(k)
+        if s:
+            lag = max(0, (s[0] - d).days); v[1] += 1; v[2] += lag; v[3] += lag > 30; v[4] += s[2] > 1
+    return {"asOf": as_of or datetime.date.today().isoformat(), "source": "eCW 123.06 Claim Submission Report",
+            "keys": ["month", "payer", "claims", "sent", "lagDays", "late", "resent"], "cells": [[m, p, *v] for (m, p), v in sorted(cells.items())]}
+
+
 def build_denials(path, as_of=None):
     """Aggregate the eCW 36.22 Claim Level Denials. Two layouts: month x payer x visit type x patient (the nightly download:
     the figures can then follow the period, payer and service filters), or patient x payer x visit status (older exports)."""
@@ -556,6 +590,7 @@ def main():
     ap.add_argument("--visits-daily", default=None, help="a 13.07 export run for a date range and grouped by appointment date, status, type and patient")
     ap.add_argument("--visits-daily-span", default=None, help="FROM..TO (YYYY-MM-DD) of --visits-daily when the file has no heading")
     ap.add_argument("--pay-from", default=None, help="with --visits-daily: the claim export, to say for each appointment whether insurance or the patient pays")
+    ap.add_argument("--submissions", default=None, help="123.06 claim submission report (nightly download); needs the claim export too (the first argument, or --pay-from)")
     ap.add_argument("--lock-from", default=None, help="with the claim export: the 13.07 report by appointment date, status, type and patient, for eCW's note-locked flag on each claim")
     ap.add_argument("--denials", default=None, help="optional eCW 36.22 Claim Level Denials export")
     ap.add_argument("--reports-as-of", default=None, help="run date (YYYY-MM-DD) of the --aging/--visits/--denials exports when the file carries none; default today")
@@ -588,6 +623,7 @@ def main():
             out["visits"]["daily"] = visits_daily(a.visits_daily, a.visits_daily_span.split("..") if a.visits_daily_span else None, claim_pay(a.pay_from or a.xlsx) if (a.pay_from or a.xlsx) else None)
             out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
+        if a.submissions and (a.pay_from or a.xlsx): out["submissions"] = build_submissions(a.submissions, a.pay_from or a.xlsx, a.reports_as_of)
         if a.payments: out["payments"] = dict(build_payments(a.payments), asOf=a.reports_as_of or datetime.date.today().isoformat())
         if (a.schedule or a.slots) and not out.get("visits"): raise SystemExit("load the 13.07 visit counts without dates first")
         if a.schedule: out["visits"]["booking"] = build_booking(a.schedule)
@@ -748,7 +784,7 @@ def main():
         txt = open(a.out).read(); old = json.loads(txt[txt.index("window.BILLING_DATA = ") + 22:txt.rindex(";")])
     except (OSError, ValueError):
         old = {}
-    for k in ("aging", "visits", "denials", "bank", "payments"):
+    for k in ("aging", "visits", "denials", "bank", "payments", "submissions"):
         if k in old: out[k] = old[k]
     out["openWork"] = build_open_work(by_claim, as_of, note_locks(a.lock_from) if a.lock_from else None)
     extras(out)

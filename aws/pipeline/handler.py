@@ -32,9 +32,9 @@ TZ_NAME = os.environ.get("TZ_NAME", "America/Los_Angeles")
 S3 = boto3.client("s3", endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None)    # the override is only used by the local demo
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = "locks/pipeline"
-REPORT_KINDS = ("claims", "aging", "visits", "visits_daily", "denials", "payments", "schedule", "slots")     # the eCW reports build_data.py understands, in the order they are read
+REPORT_KINDS = ("claims", "aging", "visits", "visits_daily", "denials", "payments", "schedule", "slots", "submissions")     # the eCW reports build_data.py understands, in the order they are read
 LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "visits_daily": "eCW 13.07 visit counts by appointment date", "denials": "eCW 36.22 denials",
-         "payments": "eCW 361.03 payments", "schedule": "eCW 13.07 appointments by room or provider", "slots": "eCW 13.04 available slots",
+         "payments": "eCW 361.03 payments", "schedule": "eCW 13.07 appointments by room or provider", "slots": "eCW 13.04 available slots", "submissions": "eCW 123.06 claim submissions",
          "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss",
          "tracker": "the admissions tracker", "quickbooks": "QuickBooks"}
 
@@ -143,6 +143,7 @@ def classify(path):
 
 
 def _report_kind(seen):
+    if {"Claim No", "Submission Date", "Submission Type"} <= seen: return "submissions"
     if {"Claim No", "Payer Name", "Billed Charge"} <= seen: return "claims"
     if {"Payment ID", "Payment Posted Date", "Payer Payment"} <= seen: return "payments"
     if {"Claim Amount", "Balance"} <= seen: return "aging"
@@ -163,7 +164,7 @@ def current(kind, path):
 
 
 RAW_NAME = {"claims": "eCW_361.05_claims", "aging": "eCW_31.01_aging", "visits": "eCW_13.07_visits", "visits_daily": "eCW_13.07_visits_by_date", "denials": "eCW_36.22_denials",
-            "payments": "eCW_361.03_payments", "schedule": "eCW_13.07_appointments_by_resource", "slots": "eCW_13.04_available_slots"}
+            "payments": "eCW_361.03_payments", "schedule": "eCW_13.07_appointments_by_resource", "slots": "eCW_13.04_available_slots", "submissions": "eCW_123.06_claim_submissions"}
 
 
 def publish_raw(changed, messages):
@@ -293,6 +294,9 @@ def refresh(event):
                 if lock: args += ["--lock-from", lock]
             span = re.search(r"_(\d{4}-\d\d-\d\d\.\.\d{4}-\d\d-\d\d)\.csv$", name) if k == "visits_daily" else None
             if span: args += ["--visits-daily-span", span.group(1)]      # the nightly download carries its period in the name
+            if k == "submissions":      # which claims are insurance claims with a charge comes from the claim report
+                cl = newest["claims"][0] if "claims" in newest else current("claims", os.path.join(WORK, "subpay"))
+                if cl: args += ["--pay-from", cl]
             if k == "visits_daily":      # cash or insurance for each appointment comes from the claims
                 cl = newest["claims"][0] if "claims" in newest else current("claims", os.path.join(WORK, "pay"))
                 if cl: args += ["--pay-from", cl]
@@ -391,7 +395,7 @@ def refresh(event):
         S3.upload_file(checks_todo, BUCKET, "private/checks_to_enter.csv", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "text/csv; charset=utf-8"})
     if "tracker" in changed: S3.upload_file(inquiries_js, BUCKET, "site/inquiries.js", ExtraArgs=js)       # (again, harmlessly, when it came from SharePoint)
 
-    if changed & {"claims", "visits"}:      # the patient-level worklist, for signed-in users only
+    if changed & {"claims", "visits", "submissions"}:      # the patient-level worklist, for signed-in users only
         # The visit sheets need one row per visit (Encounter ID): only the Excel export has that, so they follow the last one uploaded.
         claims = current("claims", os.path.join(WORK, "claims")); visits = os.path.join(WORK, "visits.xlsx")
         if not fetch("current/visits.xlsx", visits): visits = None
@@ -404,6 +408,8 @@ def refresh(event):
                 args += ["--status-log", log, "--summary", summary]
                 lock = current("visits_daily", os.path.join(WORK, "wl_lock"))
                 if lock: args += ["--lock-from", lock]
+                sent = current("submissions", os.path.join(WORK, "wl_sent"))
+                if sent: args += ["--submissions", sent]
                 run(*args)
                 S3.upload_file(os.path.join(WORK, "worklist.xlsx"), BUCKET, "private/worklist.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
                 if os.path.exists(log): S3.upload_file(log, BUCKET, "private/claim_status.json", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/json"})

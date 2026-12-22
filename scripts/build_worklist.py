@@ -9,7 +9,7 @@ The output contains patient information: keep it out of the repository and out o
 """
 import argparse, collections, datetime, json, os, re, statistics, sys
 import openpyxl
-from build_data import first_rows, note_locks, person        # an .xlsx export or the .csv that comes from eBO's report service
+from build_data import first_rows, note_locks, person, submission_dates        # an .xlsx export or the .csv that comes from eBO's report service
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
@@ -43,7 +43,7 @@ def status_log(path, claims, as_of):
     return datetime.date.fromisoformat(start)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--status-log", help="private JSON kept between runs: the day each claim took its present status"); ap.add_argument("--summary", help="write the counts by status and time in that status (no patient or claim identity) to this JSON"); ap.add_argument("--lock-from", help="13.07 by appointment date, status, type and patient: eCW's note-locked flag"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
+    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--status-log", help="private JSON kept between runs: the day each claim took its present status"); ap.add_argument("--submissions", help="123.06 claim submission report: the day each claim was first and last sent to the payer"); ap.add_argument("--summary", help="write the counts by status and time in that status (no patient or claim identity) to this JSON"); ap.add_argument("--lock-from", help="13.07 by appointment date, status, type and patient: eCW's note-locked flag"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
     a = ap.parse_args()
     rows = first_rows(a.xlsx)
     hi = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r); H = list(rows[hi])
@@ -67,6 +67,9 @@ def main():
         claims.append(d)
         if d["billed"] > 0: charged_days.add((d["acct"], sd))
     for d in claims: d["who"] = RESP.get(d["status"], "Not on the sheet yet")
+    subs = submission_dates(a.submissions) if a.submissions else {}
+    for d in claims:
+        x = subs.get(str(d["no"])); d["sent1"], d["sent2"], d["sentn"] = x if x else (None, None, None)
     started = status_log(a.status_log, claims, as_of)
     locks = note_locks(a.lock_from) if a.lock_from else None
     def is_unlocked(d):       # eCW's own flag for the note when the visit report is given; the visit status otherwise
@@ -87,16 +90,17 @@ def main():
     if a.summary:       # counts only: by status, who must act and how long the claims have sat in that status
         g = {}
         for d in notpaid:
-            o = g.setdefault(d["status"], dict(code=d["status"], name=STATUS_NAMES.get(d["status"], d["status"]), who=d["who"], claims=0, balance=0.0, dated=0, over14=0, over30=0, over90service=0, oldestService=None))
+            o = g.setdefault(d["status"], dict(code=d["status"], name=STATUS_NAMES.get(d["status"], d["status"]), who=d["who"], claims=0, balance=0.0, dated=0, over14=0, over30=0, over90service=0, notSubmitted=0, oldestService=None))
             o["claims"] += 1; o["balance"] += d["bal"]; n = d["in_status"]
             if n is not None: o["dated"] += 1; o["over14"] += n > 14; o["over30"] += n > 30
             if d["age"] > 90: o["over90service"] += 1
+            if a.submissions and d["payer"] not in CASH and d["billed"] > 0 and not d["sent1"]: o["notSubmitted"] += 1
             if not o["oldestService"] or d["service"].isoformat() < o["oldestService"]: o["oldestService"] = d["service"].isoformat()
         for o in g.values(): o["balance"] = round(o["balance"], 2)
         with open(a.summary, "w", encoding="utf-8") as f:
             json.dump({"asOf": as_of.isoformat(), "statusDatesSince": started.isoformat(), "statuses": sorted(g.values(), key=lambda o: -o["balance"])}, f)
     wb = openpyxl.Workbook(); head = Font(bold=True, color="FFFFFF"); fill = PatternFill("solid", fgColor="1A1A1A")
-    COLS = [("Claim No", "no", 10), ("Patient", "patient", 26), ("Acct No", "acct", 10), ("Service date", "service", 13), ("Claim date", "claim", 13), ("Age (days)", "age", 10),
+    COLS = [("Claim No", "no", 10), ("Patient", "patient", 26), ("Acct No", "acct", 10), ("Service date", "service", 13), ("Claim date", "claim", 13), ("First submitted", "sent1", 13), ("Last submitted", "sent2", 13), ("Times submitted", "sentn", 10), ("Age (days)", "age", 10),
             ("Payer", "payer", 30), ("Service", "visit", 26), ("Visit status", "vstatus", 14), ("Claim status", "status", 12), ("Who must act", "who", 16), ("In this status since", "since", 13), ("Days in this status", "in_status", 10), ("Status date note", "since_note", 18), ("Resource / team", "resource", 24),
             ("Provider", "provider", 22), ("Billed", "billed", 12), ("Insurance paid", "ins_paid", 14), ("Patient paid", "pt_paid", 12), ("Contractual", "contr", 12),
             ("Write-off", "wo", 11), ("Balance due", "bal", 13)]
@@ -109,7 +113,7 @@ def main():
             for j, (_, k, _) in enumerate(cols, 1):
                 x = w.cell(row=i, column=j, value=d.get(k))
                 if k in ("billed", "ins_paid", "pt_paid", "contr", "wo", "bal"): x.number_format = '$#,##0.00;[Red]-$#,##0.00'
-                if k in ("service", "claim", "since"): x.number_format = "mm/dd/yyyy"
+                if k in ("service", "claim", "since", "sent1", "sent2"): x.number_format = "mm/dd/yyyy"
         w.freeze_panes = "C2"; w.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{max(len(data) + 1, 2)}"
     s = wb.active; s.title = "Summary"; s.column_dimensions["A"].width = 46; s.column_dimensions["B"].width = 14; s.column_dimensions["C"].width = 16; s.column_dimensions["D"].width = 90
     lines = [("Helixona worklist from eCW report 361.05", "", "", ""), (f"Export as of {as_of:%b %d, %Y}. One row per claim. CONTAINS PATIENT INFORMATION: do not share outside the billing team.", "", "", ""), ("", "", "", ""),
