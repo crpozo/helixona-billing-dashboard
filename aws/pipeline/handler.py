@@ -405,7 +405,8 @@ def refresh(event):
                 if visits: args += ["--visits", visits]
                 log = os.path.join(WORK, "claim_status.json"); fetch("private/claim_status.json", log)      # the day each claim took its status, kept from night to night
                 summary = os.path.join(WORK, "claims_summary.json")
-                args += ["--status-log", log, "--summary", summary]
+                lines = os.path.join(WORK, "claims_open.js")
+                args += ["--status-log", log, "--summary", summary, "--claims-json", lines]
                 lock = current("visits_daily", os.path.join(WORK, "wl_lock"))
                 if lock: args += ["--lock-from", lock]
                 sent = current("submissions", os.path.join(WORK, "wl_sent"))
@@ -413,6 +414,7 @@ def refresh(event):
                 run(*args)
                 S3.upload_file(os.path.join(WORK, "worklist.xlsx"), BUCKET, "private/worklist.xlsx", ExtraArgs={"ServerSideEncryption": "AES256"})
                 if os.path.exists(log): S3.upload_file(log, BUCKET, "private/claim_status.json", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/json"})
+                if os.path.exists(lines): S3.upload_file(lines, BUCKET, "private/claims_open.js", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store"})
                 if os.path.exists(summary): S3.upload_file(summary, BUCKET, "reports/claims_summary.json", ExtraArgs={"ServerSideEncryption": "AES256", "ContentType": "application/json"})
             except Exception as e:
                 messages.append(f"The worklist workbook could not be rebuilt ({str(e)[:160]}). The dashboard figures are not affected.")

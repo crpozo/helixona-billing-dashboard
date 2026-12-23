@@ -43,7 +43,7 @@ def status_log(path, claims, as_of):
     return datetime.date.fromisoformat(start)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--status-log", help="private JSON kept between runs: the day each claim took its present status"); ap.add_argument("--submissions", help="123.06 claim submission report: the day each claim was first and last sent to the payer"); ap.add_argument("--summary", help="write the counts by status and time in that status (no patient or claim identity) to this JSON"); ap.add_argument("--lock-from", help="13.07 by appointment date, status, type and patient: eCW's note-locked flag"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
+    ap = argparse.ArgumentParser(); ap.add_argument("xlsx"); ap.add_argument("--out", default="worklist.xlsx"); ap.add_argument("--as-of"); ap.add_argument("--visits"); ap.add_argument("--status-log", help="private JSON kept between runs: the day each claim took its present status"); ap.add_argument("--submissions", help="123.06 claim submission report: the day each claim was first and last sent to the payer"); ap.add_argument("--claims-json", help="write every claim with a balance, one line per claim WITH patient and claim number, for the billing team's page (private, behind sign-in)"); ap.add_argument("--summary", help="write the counts by status and time in that status (no patient or claim identity) to this JSON"); ap.add_argument("--lock-from", help="13.07 by appointment date, status, type and patient: eCW's note-locked flag"); ap.add_argument("--prev-visits", help="previous 13.07 export, to flag visits that are new since then")
     a = ap.parse_args()
     rows = first_rows(a.xlsx)
     hi = next(i for i, r in enumerate(rows) if "Payer Name" in r and "Claim No" in r); H = list(rows[hi])
@@ -99,6 +99,14 @@ def main():
         for o in g.values(): o["balance"] = round(o["balance"], 2)
         with open(a.summary, "w", encoding="utf-8") as f:
             json.dump({"asOf": as_of.isoformat(), "statusDatesSince": started.isoformat(), "statuses": sorted(g.values(), key=lambda o: -o["balance"])}, f)
+    if a.claims_json:      # the same lines as the "Not paid" sheet, for the page of the billing team
+        iso = lambda x: x.isoformat() if x else None
+        keys = ["no", "patient", "acct", "service", "claim", "sent1", "sent2", "sentn", "payer", "visit", "status", "who", "since", "in_status", "provider", "billed", "ins_paid", "pt_paid", "bal", "age"]
+        with open(a.claims_json, "w", encoding="utf-8") as f:
+            f.write("window.CLAIMS_OPEN = ")
+            json.dump({"asOf": as_of.isoformat(), "statusDatesSince": started.isoformat(), "names": {k: v for k, v in STATUS_NAMES.items()}, "keys": keys,
+                       "rows": [[iso(d[k]) if k in ("service", "claim", "sent1", "sent2", "since") else round(d[k], 2) if k in ("billed", "ins_paid", "pt_paid", "bal") else d[k] for k in keys] for d in notpaid]}, f, separators=(",", ":"))
+            f.write(";\n")
     wb = openpyxl.Workbook(); head = Font(bold=True, color="FFFFFF"); fill = PatternFill("solid", fgColor="1A1A1A")
     COLS = [("Claim No", "no", 10), ("Patient", "patient", 26), ("Acct No", "acct", 10), ("Service date", "service", 13), ("Claim date", "claim", 13), ("First submitted", "sent1", 13), ("Last submitted", "sent2", 13), ("Times submitted", "sentn", 10), ("Age (days)", "age", 10),
             ("Payer", "payer", 30), ("Service", "visit", 26), ("Visit status", "vstatus", 14), ("Claim status", "status", 12), ("Who must act", "who", 16), ("In this status since", "since", 13), ("Days in this status", "in_status", 10), ("Status date note", "since_note", 18), ("Resource / team", "resource", 24),

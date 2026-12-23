@@ -59,7 +59,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' {b}; style-src 'se
        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'").format(b=BUCKET_ORIGIN)
 # what a member of the claims group may ask for: the page, its figures, the logo and the claim-by-claim workbook
 CLAIMS_MAY = ("/claims", "/api/me", "/api/status", "/data.js", "/checks.js", "/finance.js", "/inquiries.js", "/logo-on-dark.png", "/logo-on-light.png",
-              "/reports/claims_summary.json", "/private/worklist.xlsx")
+              "/reports/claims_summary.json", "/private/worklist.xlsx", "/private/claims_open.js")
 PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html", "/connections", "/claims")
 PIPELINE = os.environ.get("PIPELINE_FUNCTION", "")
 LAMBDA = boto3.client("lambda", endpoint_url=os.environ.get("LAMBDA_ENDPOINT_URL") or None)

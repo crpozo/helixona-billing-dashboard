@@ -203,6 +203,13 @@ tr.clickable{cursor:pointer}
 .trend-sug button.on{background:var(--surface-3)}
 .trend-date{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted)}
 .trend-date select{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--axis);border-radius:999px;background:var(--surface);color:var(--ink)}
+.cl-bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:0 0 4px}
+.cl-bar input[type=search]{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--axis);border-radius:999px;background:var(--surface);color:var(--ink);min-width:250px}
+.cl-bar .cl-export{margin-left:auto;border-color:var(--gold-2);background:var(--gold);font-weight:600}
+.cl-table th.cl-sort{cursor:pointer;white-space:nowrap;-webkit-user-select:none;user-select:none}
+.cl-table td{white-space:nowrap;font-size:13px}
+.cl-pages{display:flex;gap:14px;align-items:center;justify-content:center;margin:14px 0 0;font-size:13px;color:var(--ink-2)}
+.cl-pages button:disabled{opacity:.4;cursor:default}
 .trend-leg .swatch.dash{background:none!important;width:18px;height:0;border-top:2px dashed currentColor;border-radius:0}
 .trend-legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 2px 8px;font-size:13px;color:var(--ink-2)}
 .trend-leg{display:inline-flex;gap:7px;align-items:center}.trend-leg strong{color:var(--ink)}.trend-leg em{font-style:normal;color:var(--muted);font-size:12px}
@@ -607,6 +614,7 @@ body.claims-only .col-tools{display:none}
     <h3 style="margin:26px 0 4px;font-size:16px;font-weight:600">By claim status</h3>
     <p class="hint" style="margin:2px 0 10px">One line per eCW claim status with an open balance, grouped by who must act. Click a line to see the payers and services behind it.</p>
     <div id="respTable"></div>
+    <div id="respClaims"></div>
     <div id="respSent"></div>
     <div class="note" id="respNote"></div>
   </section>
@@ -1389,7 +1397,7 @@ body.claims-only .col-tools{display:none}
     const srows=[...gs.entries()].map(([i,rs])=>({name:STATUS_LABELS[i],t:totals(rs)})).sort((a,b)=>b.t.balanceDue-a.t.balanceDue); srows.push({name:'Total',t:T,_class:'total'});
     renderModalities(rows);
     renderBank();
-    renderFunnel(rows); renderResp(rows); renderAppointments(rows); renderBooking(); renderCapacity(); renderFinance(cashTile); renderJourney(rows); renderInquiries(); renderAging(); renderVisits(); renderDenials();
+    renderFunnel(rows); renderResp(rows); renderClaimLines(); renderAppointments(rows); renderBooking(); renderCapacity(); renderFinance(cashTile); renderJourney(rows); renderInquiries(); renderAging(); renderVisits(); renderDenials();
     table(el('statuses'), [{label:'Status code',key:'name'},{label:'Claims',num:1,render:r=>fmt.int(r.t.claims)},{label:'Billed',num:1,render:r=>fmt.usd(r.t.billed)},{label:'Collected',num:1,render:r=>fmt.usd(r.t.payments)},{label:'Contractual',num:1,render:r=>fmt.usd(r.t.contractual)},{label:'Write-offs',num:1,render:r=>fmt.usd(r.t.writeoff)},{label:'Balance due',num:1,render:r=>fmt.usd(r.t.balanceDue)},{label:'Net A/R change',num:1,render:r=>fmt.usd(r.t.arChange)}], srows);
   }
 
@@ -2257,6 +2265,34 @@ body.claims-only .col-tools{display:none}
       const d=h('div',{style:'margin-top:16px'}); box.append(d); const rowsM=Object.keys(m).sort().reverse().map(x=>({name:fmt.monthLong(x),v:m[x]}));
       table(d,[{label:'Month of service',key:'name'},{label:'Insurance claims',num:1,render:x=>fmt.int(x.v[0])},{label:'Sent',num:1,render:x=>fmt.int(x.v[1])},{label:'Not sent yet',num:1,render:x=>wait(x.v)?h('span',{class:x._class?'':'pill '+(wait(x.v)/x.v[0]>0.1?'crit':'warn'),text:fmt.int(wait(x.v))}):'–'},{label:'Average days to first submission',num:1,render:x=>isFinite(avg(x.v))?avg(x.v).toFixed(1):'–'},{label:'Sent after 30 days',num:1,render:x=>x.v[3]?fmt.int(x.v[3]):'–'},{label:'Sent more than once',num:1,render:x=>x.v[4]?fmt.int(x.v[4]):'–'}],[...rowsM,{name:'Total',_class:'total',v:T}],{all:1}); })();
     el('respNote').innerHTML=`<strong>How to read it.</strong> “Who must act” comes from the billing team’s sheet of claim statuses (column Category): <em>Billing team</em> for rejected, denied, timed-out and underpaid claims, <em>Payer</em> for claims the insurer or the clearinghouse has received and is processing. Only the part of the sheet received so far is loaded; the other statuses show as “Not on the sheet yet” until the full sheet is in. <strong>Dates:</strong> the age here counts from the date of service.`+(CLAIM_AGE?` The “same status” columns count the claims that have not changed status in that many days; eCW does not give that date, so it is recorded here by comparing one night’s report with the next, since ${fmtD(new Date(CLAIM_AGE.statusDatesSince+'T00:00:00'))}. A claim already in its status that day is not counted yet. Those two columns cover every open claim and do not follow the filters. The claim-by-claim list, with the date each claim took its status, is in the Worklist.`:' The date each claim last changed status is recorded from the next eCW report on.')+(D.submissions?' The day each claim was first and last submitted comes from eCW report 123.06 and is on every line of the Worklist.':' The date the claim was submitted is not loaded yet.'); }
+  // ---------- claims page: every open claim, one line each (private file, loaded only on that page) ----------
+  let CL=null; const clState={who:'',status:'',q:'',sort:'bal',dir:-1,page:0};
+  window.setClaimLines=j=>{ if(!j||!j.rows) return; const K2=Object.fromEntries(j.keys.map((k,i)=>[k,i])); CL={asOf:j.asOf,since:j.statusDatesSince,names:j.names||{},rows:j.rows.map(r=>Object.fromEntries(j.keys.map((k,i)=>[k,r[i]])))}; renderClaimLines(); };
+  function renderClaimLines(){ const box=el('respClaims'); if(!box) return; if(!CLAIMS_PAGE||!CL){ box.innerHTML=''; return; }
+    const r=activeRange(), inDay=dayTest(r), payer=F.payer.get(), prov=F.provider.get(), visit=selNames('visit'); const pIdx=n=>D.dims.payer.indexOf(PAYER_GROUPS[n]||n);
+    const base=CL.rows.filter(c=>inDay(c.service)&&(!payer||payer.has(pIdx(c.payer)))&&(!prov||prov.has(D.dims.provider.indexOf(c.provider)))&&(!visit||visit.has(c.visit)));
+    const q=clState.q.trim().toLowerCase(); const rows=base.filter(c=>(!clState.who||c.who===clState.who)&&(!clState.status||c.status===clState.status)&&(!q||String(c.no).includes(q)||String(c.patient).toLowerCase().includes(q)||String(c.acct||'').toLowerCase().includes(q)));
+    const sk=clState.sort, dir=clState.dir; rows.sort((a,b)=>{ const x=a[sk], y=b[sk]; if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1; return (x<y?-1:x>y?1:0)*dir; });
+    const per=50, pages=Math.max(1,Math.ceil(rows.length/per)); if(clState.page>=pages) clState.page=0; const shown=rows.slice(clState.page*per,(clState.page+1)*per);
+    const stName=c=>c+(CL.names[c]?' · '+CL.names[c]:''); const dt=v=>v?fmtD(new Date(v+'T00:00:00')):'–';
+    const focus=document.activeElement&&document.activeElement.id==='clSearch'; const caret=focus?document.activeElement.selectionStart:0;
+    box.innerHTML=''; box.append(h('h3',{style:'margin:30px 0 4px;font-size:16px;font-weight:600',text:'Claim by claim'}),h('p',{class:'hint',style:'margin:2px 0 12px',text:`Every claim with a balance still due, one line per claim, from the eCW report of ${fmtD(new Date(CL.asOf+'T00:00:00'))}. Follows the filters at the top of the page; narrow it further here. Contains patient information: for the billing team only.`}));
+    const bar=h('div',{class:'cl-bar'}); const sel=(label,val,opts,set)=>{ const w=h('label',{class:'trend-date'}); const s=h('select',{'aria-label':label}); opts.forEach(([v,n])=>{ const o=h('option',{value:v,text:n}); if(v===val) o.selected=true; s.append(o); }); s.onchange=()=>{ set(s.value); clState.page=0; renderClaimLines(); }; w.append(h('span',{text:label}),s); return w; };
+    const whoN={}; base.forEach(c=>{ whoN[c.who]=(whoN[c.who]||0)+1; }); const stN={}; base.filter(c=>!clState.who||c.who===clState.who).forEach(c=>{ stN[c.status]=(stN[c.status]||0)+1; });
+    bar.append(sel('Who must act',clState.who,[['','Everyone ('+fmt.int(base.length)+')'],...RESP_ORDER.filter(w=>whoN[w]).map(w=>[w,w+' ('+fmt.int(whoN[w])+')'])],v=>{ clState.who=v; clState.status=''; }),
+      sel('Claim status',clState.status,[['','Every status'],...Object.keys(stN).sort((a,b)=>stN[b]-stN[a]).map(c=>[c,stName(c)+' ('+fmt.int(stN[c])+')'])],v=>{ clState.status=v; }));
+    const sw=h('label',{class:'trend-date'}); const si=h('input',{type:'search',id:'clSearch',placeholder:'Patient, account or claim number',value:clState.q,'aria-label':'Search'}); si.oninput=()=>{ clState.q=si.value; clState.page=0; renderClaimLines(); }; sw.append(h('span',{text:'Search'}),si); bar.append(sw);
+    const ex=h('button',{type:'button',class:'btn-sm cl-export',text:`Export ${fmt.int(rows.length)} claims (Excel / CSV)`}); ex.onclick=()=>{ const cols=[['Claim No','no'],['Patient','patient'],['Acct No','acct'],['Service date','service'],['Claim date','claim'],['First submitted','sent1'],['Last submitted','sent2'],['Times submitted','sentn'],['Payer','payer'],['Service','visit'],['Claim status code','status'],['Claim status',c=>CL.names[c.status]||''],['Who must act','who'],['In this status since',c=>c.since||('before '+CL.since)],['Days in this status','in_status'],['Provider','provider'],['Billed','billed'],['Insurance paid','ins_paid'],['Patient paid','pt_paid'],['Balance due','bal'],['Age (days since service)','age']];
+      const cell=v=>{ v=v==null?'':String(v); if(/^[=+\-@\t\r]/.test(v)&&isNaN(Number(v))) v="'"+v; return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+      const text='\ufeff'+[cols.map(c=>cell(c[0])).join(','),...rows.map(c=>cols.map(([,k])=>cell(typeof k==='function'?k(c):c[k])).join(','))].join('\r\n'); const a=h('a',{href:URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})),download:`helixona_claims_${CL.asOf}.csv`}); document.body.append(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); };
+    bar.append(ex); box.append(bar);
+    const tot=rows.reduce((a,c)=>a+c.bal,0); box.append(h('p',{class:'hint',style:'margin:8px 0 8px',text:`${fmt.int(rows.length)} claims · ${fmt.usd(tot)} still due`+(rows.length>per?` · showing ${fmt.int(clState.page*per+1)} to ${fmt.int(Math.min(rows.length,(clState.page+1)*per))}`:'')+'. Click a column title to sort.'}));
+    const cols=[['Claim No','no'],['Patient','patient'],['Service date','service',dt],['First submitted','sent1',dt],['Payer','payer'],['Service','visit'],['Claim status','status',stName],['Who must act','who'],['In status since','since',v=>v?dt(v):'before '+fmtD(new Date(CL.since+'T00:00:00'))],['Days in status','in_status',v=>v==null?'–':fmt.int(v),1],['Billed','billed',fmt.usd,1],['Insurance paid','ins_paid',fmt.usd,1],['Balance due','bal',fmt.usd,1],['Age (days)','age',fmt.int,1]];
+    const wrap=h('div',{class:'table-wrap'}); const t=h('table',{class:'cl-table'}); const hr=h('tr'); cols.forEach(([n,k,,num])=>{ const th=h('th',{class:(num?'n ':'')+'cl-sort',tabindex:0,title:'Sort by '+n,text:n+(clState.sort===k?(clState.dir>0?' ▲':' ▼'):'')}); const go=()=>{ if(clState.sort===k) clState.dir=-clState.dir; else { clState.sort=k; clState.dir=(k==='patient'||k==='payer'||k==='visit'||k==='who'||k==='status')?1:-1; } clState.page=0; renderClaimLines(); }; th.onclick=go; th.onkeydown=e=>{ if(e.key==='Enter') go(); }; hr.append(th); });
+    const th=h('thead'); th.append(hr); t.append(th); const tb=h('tbody'); shown.forEach(c=>{ const tr=h('tr'); cols.forEach(([n,k,f,num])=>{ const td=h('td',{class:num?'n':''}); if(k==='who') td.append(h('span',{class:'pill '+(c.who==='Billing team'?'crit':c.who==='Payer'?'':c.who==='Patient'?'good':'todo'),text:c.who})); else td.textContent=f?f(c[k]):(c[k]==null?'–':c[k]); tr.append(td); }); tb.append(tr); }); t.append(tb); wrap.append(t); box.append(wrap);
+    if(!rows.length) box.append(h('div',{class:'empty',text:'No claims match this selection.'}));
+    if(pages>1){ const nav=h('div',{class:'cl-pages'}); const b=(txt,p,off)=>{ const x=h('button',{type:'button',class:'btn-sm',text:txt}); x.disabled=off; x.onclick=()=>{ clState.page=p; renderClaimLines(); box.scrollIntoView({block:'start'}); }; return x; }; nav.append(b('← Previous',clState.page-1,clState.page===0),h('span',{text:`Page ${clState.page+1} of ${pages}`}),b('Next →',clState.page+1,clState.page>=pages-1)); box.append(nav); }
+    if(focus){ const n=el('clSearch'); if(n){ n.focus(); try{ n.setSelectionRange(caret,caret); }catch(e){} } } }
   function renderFunnel(rows){
     const sec=el('funnelSection'); if(!sec) return; const r=funnelBlock(el('funnel'),rows,true); if(!r) return;
     el('funnelHint').textContent=`The ${fmt.usd(r.tot)} still due, sorted by what has happened to each claim so far. “No response” means eCW shows no insurer payment, adjustment or write-off on the claim. Click a line to see the payers and services behind it. Follows every filter.`;
@@ -2674,6 +2710,7 @@ body.claims-only .col-tools{display:none}
       list.forEach(function(r){ var tr=document.createElement('tr'); var a=document.createElement('a'); a.href=r.file; a.textContent='Download'; a.className='ghost'; [r.label,r.received].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.append(td); }); var td=document.createElement('td'); td.className='n'; td.append(a); tr.append(td); tb.append(tr); });
       t._exp=1; t.append(tb); card.append(hd,p,t); wraps[wraps.length-1].append(card); };
     if(me.finance&&window.allowFinance) window.allowFinance();
+    if(document.body.classList.contains('claims-only')){ var sc=document.createElement('script'); sc.src='private/claims_open.js'; sc.onload=function(){ if(window.setClaimLines) window.setClaimLines(window.CLAIMS_OPEN); }; document.head.appendChild(sc); }
     fetch('reports/claims_summary.json',opts).then(json).then(function(j){ if(j&&j.statuses&&window.setClaimAge) window.setClaimAge(j); }).catch(function(){});
     add('Sign out','logout','Signed in as '+(me.email||''));
     document.querySelectorAll('.private-only').forEach(function(a){ a.hidden=false; });
