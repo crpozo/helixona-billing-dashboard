@@ -2036,7 +2036,7 @@ body.claims-only .col-tools{display:none}
     // an open one closes with a click anywhere on its title strip (the whole width, margins included), never from inside its content.
     let open={}; try{ open=JSON.parse(localStorage.getItem('hx-open')||'{}'); }catch(e){}
     const keep=()=>{ try{ localStorage.setItem('hx-open',JSON.stringify(open)); }catch(e){} };
-    document.querySelectorAll('.wrap .card').forEach(card=>{ if(card.dataset.col) return;
+    document.querySelectorAll('.wrap .card').forEach(card=>{ if(card.dataset.col) return; if(CLAIMS_PAGE&&card.id==='respSection') return;      // the claims page has one section: it stays open
       let head=card.querySelector(':scope > .card-head');
       if(!head){ const h2=card.querySelector(':scope > h2'); if(!h2) return; head=h('div',{class:'card-head'}); const box=h('div'); card.insertBefore(head,h2); box.append(h2); const nx=head.nextElementSibling; if(nx&&nx.matches('p.hint')) box.append(nx); head.append(box); }
       const h2=head.querySelector('h2'); if(!h2) return; card.dataset.col='1'; card.classList.add('collapsible');
