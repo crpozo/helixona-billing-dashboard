@@ -150,6 +150,7 @@ class Session:
             status, ctype, data = self._call("GET", f"/v1/disp/rds/reportData/report/{report_id}?{q}", timeout=SLOW)
             if status == 200 and "text/plain" in ctype: return data.decode("utf-8-sig")
             if status == 0: return None
+        if status in (502, 503, 504): raise EcwError(f"eBO was not available (answer {status}): its report service was busy or down. Nothing is wrong with the report or the user")
         raise EcwError(f"eBO refused the report (answer {status}). Its prompts may have changed, or this user may not be allowed to run it")
 
 

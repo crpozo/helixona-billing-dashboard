@@ -185,9 +185,9 @@ printf '{"commit": "%s", "deployed": "%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H
 echo "   version $VERSION"
 # The eCW figures are refreshed inside AWS every night (the download from eBO). The repository's copy (totals only, no
 # patient detail) is published only when it is newer than what the bucket has, so a deployment never turns the data back.
-# How fresh a data.js is: the newest date any of its reports was read, then the day it was built. The nightly download refreshes the reports
-# one by one, so the claims date alone can hide a newer file in the bucket.
-as_of() { python3 -c 'import json, sys; s = open(sys.argv[1], encoding="utf-8").read(); d = json.loads(s[s.index("{"):s.rindex("}") + 1]); v = d.get("visits") or {}; print(max(str(x or "") for x in [d.get("asOf"), (d.get("aging") or {}).get("asOf"), v.get("asOf"), (d.get("denials") or {}).get("asOf"), (d.get("payments") or {}).get("asOf"), (v.get("booking") or {}).get("to")]) + " " + str(d.get("generated") or ""))' "$1" 2>/dev/null || true; }
+# How fresh a data.js is: the day each of its reports was read, oldest first, then the day it was built. The nightly download refreshes the
+# reports one by one and some nights only some arrive, so a file is fresher only when its oldest report is newer (or, with that equal, the next).
+as_of() { python3 -c 'import json, sys; s = open(sys.argv[1], encoding="utf-8").read(); d = json.loads(s[s.index("{"):s.rindex("}") + 1]); v = d.get("visits") or {}; print(" ".join(sorted(str(x or "") for x in [(d.get("aging") or {}).get("asOf"), v.get("asOf"), (d.get("denials") or {}).get("asOf"), (d.get("payments") or {}).get("asOf"), (v.get("booking") or {}).get("to"), (d.get("submissions") or {}).get("asOf")])) + " " + str(d.get("generated") or ""))' "$1" 2>/dev/null || true; }
 if [ -f data.js ]; then
   aws s3 cp --quiet "s3://$BUCKET/site/data.js" build/live_data.js 2>/dev/null || rm -f build/live_data.js
   MINE=$(as_of data.js); LIVE=$(as_of build/live_data.js)
