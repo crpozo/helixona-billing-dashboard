@@ -473,14 +473,6 @@ def report_week(today):
     return today - datetime.timedelta(days=today.weekday() + (0 if today.weekday() == 6 else 7))
 
 
-def mail_connected():
-    try:
-        import connections
-        return bool(connections.load("microsoft").get("refreshToken"))
-    except Exception:
-        return False
-
-
 def weekly(event):
     """The weekly email, sent on Sunday evening for the Monday-to-Sunday week that ends that day (on any other
     day: for the last full week). Sent once per week, even if the schedule fires twice."""
@@ -490,9 +482,10 @@ def weekly(event):
         return {"week": monday, "sent": False, "reason": "already sent"}
     if not os.path.exists(os.path.join(WORK, "data.js")):
         raise RuntimeError("There is no data.js to report from.")
-    # The bank e-mails its weekly report on Sunday evening. With the inbox connected, the report waits for it: the schedule
-    # tries again later that evening, and the Monday morning run ("last") sends whatever there is.
-    if not event.get("force") and not event.get("last") and not event.get("dryRun") and mail_connected():
+    # The bank's weekly deposit report arrives on Sunday evening (uploaded on the upload page, or picked up from the connected
+    # inbox). The e-mail waits for it: the schedule tries again later that evening, and the Monday morning run ("last") sends
+    # whatever there is.
+    if not event.get("force") and not event.get("last") and not event.get("dryRun"):
         saturday = (datetime.date.fromisoformat(monday) + datetime.timedelta(days=5)).isoformat()
         through = (load_js(os.path.join(WORK, "data.js"), "window.BILLING_DATA").get("bank") or {}).get("reportThrough") or ""
         if through < saturday:

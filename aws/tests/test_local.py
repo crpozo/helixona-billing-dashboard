@@ -654,6 +654,16 @@ class ConnectedRefresh(Base):
         again = self.pipe.handler({"mode": "refresh"})["refresh"]          # the same report read again changes nothing
         self.assertNotIn("bank", again["changed"])
 
+    def test_a_bank_report_dropped_on_the_upload_page_is_read(self):
+        f = os.path.join(self.files, "AllTransactions.csv")
+        with open(f, "wb") as o: o.write(self.BANK_MAIL)
+        self.drop(f, "AllTransactions.csv")
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]
+        self.assertIn("bank", out["changed"]); self.assertEqual(out["messages"], [])
+        B = js(self.read("site/data.js").decode(), "window.BILLING_DATA")["bank"]
+        self.assertEqual((B["reportThrough"], [c["amount"] for c in B["cells"] if c["date"] == "2026-12-28"]), ("2027-01-02", [1234.5]))
+        self.assertEqual(len(self.keys("archive/bank_report/")), 1); self.assertEqual(self.keys("inbox/"), [])
+
     def test_the_monday_run_sends_the_weekly_email_without_the_bank_report(self):
         self.connect(); boto3.client("ses", region_name="us-west-2").verify_email_identity(EmailAddress="reports@example.com")
         self.assertFalse(self.pipe.handler({"mode": "weekly", "week": "2026-12-28"})["weekly"]["sent"])
