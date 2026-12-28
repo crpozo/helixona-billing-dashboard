@@ -39,7 +39,9 @@ def quickbooks(work, today):
     out = {}
     for key, (name, params) in wanted.items():
         url = f"{QBO}/v3/company/{urllib.parse.quote(str(realm))}/reports/{name}?" + urllib.parse.urlencode({**params, "minorversion": "75"})
-        status, _, body = C.http("GET", url, {"Authorization": "Bearer " + token}, timeout=60)
+        status, heads, body = C.http("GET", url, {"Authorization": "Bearer " + token}, timeout=60)
+        tid = next((v for k, v in (heads or {}).items() if k.lower() == "intuit_tid"), "")      # Intuit's own id for the request: what their support asks for
+        print(json.dumps({"quickbooks": name, "status": status, "intuit_tid": tid}))
         if status != 200: raise C.ConnectError(f"QuickBooks refused the {name} report ({status})")
         path = os.path.join(work, "in", f"quickbooks_{name}.json")
         with open(path, "wb") as f: f.write(body)
