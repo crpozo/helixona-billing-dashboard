@@ -23,7 +23,7 @@ REPOSITORY=${GITHUB_REPOSITORY_NAME:-crpozo/helixona-billing-dashboard}
 POOL_NAME=${SHARED_POOL_NAME:-helixona-prod-users}
 POOL_REGION=${SHARED_POOL_REGION:-us-east-1}
 GROUPS_ALLOWED=${ALLOWED_GROUPS-dashboard}
-export AWS_DEFAULT_REGION=$REGION AWS_PAGER=""
+export AWS_DEFAULT_REGION=$REGION AWS_REGION=$REGION AWS_PAGER=""      # CloudShell sets AWS_REGION to the console region, and that one wins
 say() { printf '\n== %s\n' "$*"; }
 cog() { aws cognito-idp --region "$POOL_REGION" "$@"; }
 

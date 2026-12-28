@@ -28,7 +28,7 @@ if [ -n "$MISSING" ]; then
   exit 1
 fi
 [[ "$STACK" =~ ^[a-z][a-z0-9-]{2,22}$ ]] || { echo "STACK must be 3-23 lowercase letters, digits or dashes."; exit 1; }
-export AWS_DEFAULT_REGION=$REGION AWS_PAGER=""
+export AWS_DEFAULT_REGION=$REGION AWS_REGION=$REGION AWS_PAGER=""
 
 say() { printf '\n== %s\n' "$*"; }
 out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }

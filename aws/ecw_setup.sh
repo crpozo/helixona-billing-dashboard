@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 CONFIG=${CONFIG:-aws/config.env}
 [ -f "$CONFIG" ] && { set -a; . "$CONFIG"; set +a; }
 STACK=${STACK:-helixona-dashboard}
-export AWS_DEFAULT_REGION=${REGION:-us-west-2} AWS_PAGER=""
+export AWS_DEFAULT_REGION=${REGION:-us-west-2} AWS_REGION=${REGION:-us-west-2} AWS_PAGER=""
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text 2>/dev/null) || { echo "The AWS command line tool is not signed in."; exit 1; }
 if [ -n "${EXPECTED_ACCOUNT:-}" ] && [ "$EXPECTED_ACCOUNT" != "$ACCOUNT" ]; then echo "This session is signed in to another AWS account ($ACCOUNT). Nothing was changed."; exit 1; fi
 ID="$STACK/connect-ecw"
