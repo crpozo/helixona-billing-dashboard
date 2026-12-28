@@ -2,6 +2,7 @@
 
     QuickBooks Online  ->  three reports as JSON  ->  scripts/build_finance.py  ->  finance.js
     Microsoft 365      ->  the admissions tracker workbook  ->  scripts/build_tracker.py  ->  inquiries.js
+    Microsoft 365      ->  the bank's weekly deposit report, e-mailed every Sunday  ->  scripts/build_bank.py  ->  data.js
 
 Nothing is fetched for a service nobody has connected. A refused or expired permission is reported in plain words
 on the upload page and the Connections page; it never stops the rest of the refresh.
@@ -72,6 +73,38 @@ def tracker_addresses(file_url):
         kind, site, rest = m.groups(); rest = urllib.parse.quote(rest)
         out.append(f"{GRAPH}/sites/{u.netloc}:/{kind}/{site}:/drive/root:/{rest}:/content")
         out.append(f"{GRAPH}/me/drive/root:/{rest}:/content")
+    return out
+
+
+MAIL_SUBJECT = os.environ.get("BANK_MAIL_SUBJECT", "deposit report")      # the weekly e-mail is titled "Weekly FMB Deposit Report"
+
+
+def deposit_reports(work, today, days=15):
+    """The bank's weekly deposit report from the connected person's inbox: the .csv attached to the recent messages whose
+    subject carries MAIL_SUBJECT. Returns the paths saved, oldest first; [] when there is none; None when Microsoft 365 is
+    not connected. Only those messages are opened, only their .csv attachments are kept, and nothing is changed in the mailbox."""
+    token, cfg = C.access_token("microsoft")
+    if not token: return None
+    auth = {"Authorization": "Bearer " + token}
+    since = (today - datetime.timedelta(days=days)).isoformat() + "T00:00:00Z"
+    q = urllib.parse.urlencode({"$filter": f"receivedDateTime ge {since} and hasAttachments eq true", "$select": "id,subject,receivedDateTime", "$orderby": "receivedDateTime asc", "$top": "200"})
+    status, _, body = C.http("GET", f"{GRAPH}/me/messages?{q}", auth, timeout=60)
+    if status in (401, 403): raise C.ConnectError("Microsoft 365 does not let the dashboard read the inbox. Connect it again on the Connections page so the permission to read mail is granted")
+    if status != 200: raise C.ConnectError(f"Microsoft 365 did not list the inbox ({status})")
+    out = []
+    for m in json.loads(body).get("value", []):
+        if MAIL_SUBJECT.lower() not in str(m.get("subject") or "").lower(): continue
+        status, _, body = C.http("GET", f"{GRAPH}/me/messages/{urllib.parse.quote(m['id'], safe='')}/attachments", auth, timeout=120)
+        if status != 200: raise C.ConnectError(f"Microsoft 365 did not hand over the attachment of the deposit report ({status})")
+        for a in json.loads(body).get("value", []):
+            name = str(a.get("name") or "")
+            if not name.lower().endswith(".csv") or not a.get("contentBytes"): continue
+            data = base64.b64decode(a["contentBytes"])
+            if b"CR Amount" not in data[:4000]: continue            # not the bank's report
+            path = os.path.join(work, "in", f"bank_mail_{str(m.get('receivedDateTime') or '')[:10]}_{len(out)}.csv")
+            with open(path, "wb") as f: f.write(data)
+            out.append(path)
+    _clear_problem("microsoft", cfg)
     return out
 
 

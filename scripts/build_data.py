@@ -622,6 +622,8 @@ def main():
         if a.visits_daily:
             out["visits"]["daily"] = visits_daily(a.visits_daily, a.visits_daily_span.split("..") if a.visits_daily_span else None, claim_pay(a.pay_from or a.xlsx) if (a.pay_from or a.xlsx) else None)
             out["visits"]["log"] = [x for x in out["visits"].get("log", []) if x["from"] > out["visits"]["daily"]["to"]]      # the dated report replaces the comparisons for its days
+        if a.bank and not a.xlsx:      # new bank figures alone: what was matched to the claims before stays
+            b = json.load(open(a.bank)); b.setdefault("ecwByFamily", (out.get("bank") or {}).get("ecwByFamily")); out["bank"] = b
         if a.denials: out["denials"] = build_denials(a.denials, a.reports_as_of)
         if a.submissions and (a.pay_from or a.xlsx): out["submissions"] = build_submissions(a.submissions, a.pay_from or a.xlsx, a.reports_as_of)
         if a.payments: out["payments"] = dict(build_payments(a.payments), asOf=a.reports_as_of or datetime.date.today().isoformat())

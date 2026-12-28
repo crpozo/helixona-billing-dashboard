@@ -12,7 +12,8 @@ How a connection is made (the standard "sign in with ..." handshake, OAuth 2.0 a
      the reports, and stores the renewed one each time.
 Either side can end it: "Disconnect" here, or revoking the app in QuickBooks / Microsoft.
 
-Everything is read-only: the QuickBooks reports API and Microsoft's Files.Read.All (what that person can already open).
+Everything is read-only: the QuickBooks reports API, Microsoft's Files.Read.All (what that person can already open) and Mail.Read,
+used only to pick up the bank's weekly deposit report from that person's inbox (pulls.deposit_reports).
 """
 import base64, datetime, json, os, urllib.error, urllib.parse, urllib.request
 
@@ -27,7 +28,7 @@ PROVIDERS = {
     "quickbooks": {"label": "QuickBooks", "authorize": "https://appcenter.intuit.com/connect/oauth2",
                    "token": "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer", "scope": "com.intuit.quickbooks.accounting", "basic": True},
     "microsoft": {"label": "Microsoft 365", "authorize": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
-                  "token": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token", "scope": "offline_access Files.Read.All", "basic": False},
+                  "token": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token", "scope": "offline_access Files.Read.All Mail.Read", "basic": False},
 }
 
 

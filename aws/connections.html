@@ -80,6 +80,7 @@ ul.plain{list-style:disc;margin:8px 0 0 20px;padding:0;color:var(--ink-2);font-s
     <div class="row"><input type="url" id="link" placeholder="Link to the tracker workbook in SharePoint" aria-label="Link to the tracker workbook in SharePoint"><button type="button" class="row-btn" id="saveLink">Save link</button></div>
     <div class="row" data-actions></div>
     <p style="margin-top:12px;font-size:13.5px">The person who connects must be able to open that workbook with their own Microsoft account. The dashboard can then read what that person can read, nothing more.</p>
+    <p style="margin-top:12px;font-size:13.5px"><strong>Bank deposit report.</strong> The same connection picks up the bank’s weekly deposit report from the inbox of the person who connects: only the messages of the last two weeks whose subject says “deposit report”, and only their .csv attachment. Nothing in the mailbox is changed. The weekly billing e-mail waits on Sunday evening until that report has arrived. If Microsoft 365 was connected before this was added, connect it again so the permission to read mail is granted.</p>
   </section>
 
   <section class="card">

@@ -97,6 +97,14 @@ def parse_deposit_report(path):
         print(f'WARNING {os.path.basename(path)}: read ${got:,.2f} in credits vs report total ${total:,.2f}', file=sys.stderr)
     return rows
 
+def report_span(path):
+    """The days a deposit report says it covers ("Report Date(s),2026-12-20 - 2026-12-26"), or None."""
+    for l in list(csv.reader(open(path, encoding='utf-8-sig', newline='')))[:12]:
+        if l and l[0].strip().lower().startswith('report date') and len(l) > 1:
+            m = re.findall(r'\d{4}-\d{2}-\d{2}', l[1])
+            if len(m) == 2: return m[0], m[1]
+    return None
+
 def bank_in(data_js):
     t = open(data_js, encoding='utf-8').read()
     return json.loads(t[t.index('{'):t.rindex('}') + 1]).get('bank')
@@ -113,10 +121,10 @@ def main():
     ap.add_argument('--merge', default=None, help='data.js whose bank figures are kept for the days the new files do not cover')
     ap.add_argument('--out', default='bank.json'); ap.add_argument('--detail', default=None)
     a = ap.parse_args()
-    summaries, rows, reports = [], [], []
+    summaries, rows, reports, said = [], [], [], []
     for f in files_in(a.inputs):
         if f.lower().endswith('.pdf'): s, r = parse(f); summaries.append(s); rows.extend(r)
-        elif f.lower().endswith('.csv'): reports.append(parse_deposit_report(f))
+        elif f.lower().endswith('.csv'): reports.append(parse_deposit_report(f)); said.append(report_span(f))
     base = (bank_in(a.merge) if a.merge else None) or dict(months=[], statementTotals={}, cells=[])
     agg = collections.defaultdict(lambda: [0, 0.0])
     def add(month, week, date, cat, source, n, amount):
@@ -125,7 +133,7 @@ def main():
     covered = lambda d: any(s['start'] <= d <= s['end'] for s in summaries)
     ends = [s['end'] for s in summaries] + [base.get('statementEnd') or max([c['date'] for c in base['cells'] if c['month'] in base['months']] or [''])]
     statement_end = max(ends)
-    spans = [(min(r['date'] for r in rep), max(r['date'] for r in rep)) for rep in reports if rep]      # a weekly report replaces only its own days: the earlier weeks stay
+    spans = [sp or (min(r['date'] for r in rep), max(r['date'] for r in rep)) for rep, sp in zip(reports, said) if rep or sp]      # a weekly report replaces only its own days: the earlier weeks stay
     for c in base['cells']:
         if not covered(c['date']) and (c['date'] <= statement_end or not any(x <= c['date'] <= y for x, y in spans)): add(c['month'], c['week'], c['date'], c['cat'], c['source'], c['n'], c['amount'])
     for r in rows: add(r['month'], r['week'], r['date'], r['cat'], r['source'], 1, r['amount'])
@@ -148,6 +156,7 @@ def main():
         lastDate=max(k[2] for k in agg),
         statementEnd=statement_end,
         statementTotals=totals,
+        reportThrough=max([base.get('reportThrough') or ''] + [sp[1] for sp in said if sp] + [statement_end]),      # the last day a weekly report or a statement covers
         categories=[dict(id=i, label=l) for i, l in CATS],
         cells=[dict(month=k[0], week=k[1], date=k[2], cat=k[3], source=k[4], n=v[0], amount=round(v[1], 2)) for k, v in sorted(agg.items())],
     )

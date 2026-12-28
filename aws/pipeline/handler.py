@@ -36,7 +36,7 @@ REPORT_KINDS = ("claims", "aging", "visits", "visits_daily", "denials", "payment
 LABEL = {"claims": "eCW 361.05 claims", "aging": "eCW 31.01 aging", "visits": "eCW 13.07 visit counts", "visits_daily": "eCW 13.07 visit counts by appointment date", "denials": "eCW 36.22 denials",
          "payments": "eCW 361.03 payments", "schedule": "eCW 13.07 appointments by room or provider", "slots": "eCW 13.04 available slots", "submissions": "eCW 123.06 claim submissions",
          "checks": "insurance checks feed", "bank_statement": "bank statement", "quickbooks_pl": "QuickBooks profit and loss",
-         "tracker": "the admissions tracker", "quickbooks": "QuickBooks"}
+         "tracker": "the admissions tracker", "quickbooks": "QuickBooks", "bank_report": "the bank's weekly deposit report"}
 
 
 def local_now():
@@ -117,9 +117,11 @@ def classify(path):
             return "unknown"
     if low.endswith(".csv"):         # what the nightly download from eBO leaves: tab separated, the column names on the first line
         try:
-            with open(path, encoding="utf-8-sig") as f: seen = {c.strip() for c in f.readline().split("\t")}
+            with open(path, encoding="utf-8-sig") as f: first = f.readline(); top = first + f.read(3000)
+            seen = {c.strip() for c in first.split("\t")}
         except Exception:
             return "unknown"
+        if "CR Amount" in top and "BAI" in top: return "bank_report"        # the bank's weekly deposit report (comma separated)
         return _report_kind(seen)
     if low.endswith(".xlsx"):
         try:
@@ -256,6 +258,12 @@ def refresh(event):
     finance_js = os.path.join(WORK, "finance.js"); fetch("site/finance.js", finance_js)
     checks_todo = os.path.join(WORK, "checks_to_enter.csv")      # one line per check that needs work: private, it carries check numbers
 
+    def bank_merge(paths):
+        """Adds weekly bank reports to the bank figures in data.js (scripts/build_bank.py keeps the days they do not cover)."""
+        out = os.path.join(WORK, "bank.json")
+        run(os.path.join(SCRIPTS, "build_bank.py"), *paths, "--merge", data_js, "--out", out)
+        build(data_js, "window.BILLING_DATA", os.path.join(SCRIPTS, "build_data.py"), "--bank", out)
+
     def build(js, var, *args):
         """Runs a build script over js. If the script fails or writes something unreadable, js is put back as it was."""
         keep = js + ".keep"
@@ -271,7 +279,7 @@ def refresh(event):
         listing = S3.list_objects_v2(Bucket=BUCKET, Prefix="inbox/").get("Contents", [])
         items = sorted((o for o in listing if not o["Key"].endswith("/")), key=lambda o: o["LastModified"])
         if not items: break
-        batch, newest, failed = [], {}, set()
+        batch, newest, failed, bank_files = [], {}, set(), []
         for o in items:
             name = os.path.basename(o["Key"]); path = os.path.join(WORK, "in", name)
             S3.download_file(BUCKET, o["Key"], path)
@@ -281,6 +289,7 @@ def refresh(event):
             info = {"file": re.sub(r"^\d{8}T\d{6}_", "", name), "received": o["LastModified"].astimezone(now.tzinfo).strftime("%Y-%m-%d %H:%M"), "by": by}
             batch.append((o["Key"], name, kind, info))
             if kind in REPORT_KINDS or kind in ("checks", "tracker"): newest[kind] = (path, info)     # the latest file of each kind wins
+            if kind == "bank_report": bank_files.append((path, info))                                   # every weekly bank report counts, not only the last
 
         for k in REPORT_KINDS:      # the claim report first: the other three are added on top of it
             if k not in newest: continue
@@ -332,10 +341,18 @@ def refresh(event):
                 print("NOT READ tracker", e)
                 failed.add("tracker"); messages.append(f"{info['file']}: recognised as {LABEL['tracker']} but it could not be read. The Marketing tab keeps the previous figures.")
 
+        if bank_files:      # the bank's weekly deposit report: its days are added to the bank figures, the earlier weeks stay
+            try:
+                if not have_data: raise RuntimeError("no claim report yet")
+                bank_merge([p for p, _ in bank_files]); changed.update(("data", "bank")); sources["bank_report"] = bank_files[-1][1]
+            except Exception as e:
+                print("NOT READ bank_report", repr(e)[:300]); failed.add("bank_report")
+                messages.append(f"{bank_files[-1][1]['file']}: recognised as {LABEL['bank_report']} but it could not be read. The bank figures were not changed.")
+
         for key, name, kind, info in batch:     # every file leaves the inbox, whatever happened to it
             if kind in failed:
                 dest = f"rejected/{name}"
-            elif kind in REPORT_KINDS or kind in ("checks", "tracker"):
+            elif kind in REPORT_KINDS or kind in ("checks", "tracker", "bank_report"):
                 dest = f"archive/{kind}/{name}"
             elif kind in ("bank_statement", "quickbooks_pl"):
                 dest = f"pending/{kind}/{name}"; sources[kind] = {**info, "note": "received, not read automatically yet"}
@@ -375,6 +392,18 @@ def refresh(event):
                 pulls._note_problem("quickbooks", str(e)); messages.append(f"QuickBooks: {e}. The Finance tab keeps the previous figures; see the Connections page.")
             except Exception as e:
                 print("QUICKBOOKS FAILED", repr(e)[:300]); messages.append("QuickBooks: the reports could not be read this time. The Finance tab keeps the previous figures.")
+            try:        # the bank's weekly deposit report, e-mailed every Sunday to the person who connected Microsoft 365
+                got = pulls.deposit_reports(WORK, now.date()) if have_data else None
+                if got:
+                    before = (load_js(data_js, "window.BILLING_DATA").get("bank") or {})
+                    bank_merge(got); after = (load_js(data_js, "window.BILLING_DATA").get("bank") or {})
+                    if (after.get("reportThrough"), after.get("lastDate"), len(after.get("cells") or [])) != (before.get("reportThrough"), before.get("lastDate"), len(before.get("cells") or [])):
+                        changed.update(("data", "bank")); sources["bank_report"] = {"file": "weekly deposit report from the inbox", **stamp}
+                        for p in got: S3.upload_file(p, BUCKET, f"archive/bank_report/{now:%Y%m%dT%H%M%S}_{os.path.basename(p)}", ExtraArgs={"ServerSideEncryption": "AES256"})
+            except connections.ConnectError as e:
+                pulls._note_problem("microsoft", str(e)); messages.append(f"Bank deposit report: {e}. The bank figures keep the previous days; see the Connections page.")
+            except Exception as e:
+                print("BANK MAIL FAILED", repr(e)[:300]); messages.append("Bank deposit report: it could not be read from the inbox this time. The bank figures keep the previous days.")
             try:
                 path = pulls.tracker(WORK)
                 if path:
@@ -444,6 +473,14 @@ def report_week(today):
     return today - datetime.timedelta(days=today.weekday() + (0 if today.weekday() == 6 else 7))
 
 
+def mail_connected():
+    try:
+        import connections
+        return bool(connections.load("microsoft").get("refreshToken"))
+    except Exception:
+        return False
+
+
 def weekly(event):
     """The weekly email, sent on Sunday evening for the Monday-to-Sunday week that ends that day (on any other
     day: for the last full week). Sent once per week, even if the schedule fires twice."""
@@ -453,6 +490,13 @@ def weekly(event):
         return {"week": monday, "sent": False, "reason": "already sent"}
     if not os.path.exists(os.path.join(WORK, "data.js")):
         raise RuntimeError("There is no data.js to report from.")
+    # The bank e-mails its weekly report on Sunday evening. With the inbox connected, the report waits for it: the schedule
+    # tries again later that evening, and the Monday morning run ("last") sends whatever there is.
+    if not event.get("force") and not event.get("last") and not event.get("dryRun") and mail_connected():
+        saturday = (datetime.date.fromisoformat(monday) + datetime.timedelta(days=5)).isoformat()
+        through = (load_js(os.path.join(WORK, "data.js"), "window.BILLING_DATA").get("bank") or {}).get("reportThrough") or ""
+        if through < saturday:
+            return {"week": monday, "sent": False, "reason": f"waiting for the bank's weekly deposit report (bank figures reach {through or 'no report yet'})"}
     md = os.path.join(WORK, f"weekly_{monday}.md")
     env = {k: os.environ[k] for k in ("HELIXONA_REPORT_TO", "HELIXONA_DASHBOARD_URL") if os.environ.get(k)}
     run(os.path.join(SCRIPTS, "weekly_report.py"), "--week", monday, "--data-dir", WORK, "--out", md, env=env)

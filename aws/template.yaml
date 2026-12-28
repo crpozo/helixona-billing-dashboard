@@ -650,6 +650,40 @@ Resources:
         RetryPolicy:
           MaximumRetryAttempts: 2
 
+  WeeklyEmailLaterSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-weekly-email-later'
+      Description: Sundays at 8, 9 and 10 pm California time - the weekly report again, in case it was waiting for the bank's deposit report at 6 pm (it is sent once)
+      ScheduleExpression: cron(0 20,21,22 ? * SUN *)
+      ScheduleExpressionTimezone: America/Los_Angeles
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: !If [WeeklyOn, ENABLED, DISABLED]
+      Target:
+        Arn: !GetAtt PipelineFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"mode": "weekly"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+
+  WeeklyEmailLastSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-weekly-email-last'
+      Description: Mondays at 6:00 am California time - the weekly report for last week if it has not gone out yet, with or without the bank's deposit report
+      ScheduleExpression: cron(0 6 ? * MON *)
+      ScheduleExpressionTimezone: America/Los_Angeles
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: !If [WeeklyOn, ENABLED, DISABLED]
+      Target:
+        Arn: !GetAtt PipelineFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"mode": "weekly", "last": true}'
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+
   ClaimsReminderSchedule:
     Type: AWS::Scheduler::Schedule
     Properties:

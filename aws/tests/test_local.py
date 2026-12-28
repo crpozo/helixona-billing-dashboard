@@ -6,6 +6,7 @@
 The reports used here are made up (aws/tests/fixtures.py), and so are the accounts (aws/tests/fake_directory.py).
 The figures the dashboard starts from are the repository's own data.js and checks.js, which hold totals only.
 """
+import urllib.parse
 import base64, datetime, gzip, importlib, importlib.util, json, os, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__)); AWS_DIR = os.path.dirname(HERE); REPO = os.path.dirname(AWS_DIR)
@@ -566,7 +567,7 @@ class Connections(Base):
         link = "https://helixona-my.sharepoint.com/:x:/r/personal/marie_helixona_com/Documents/MF%20Patient%20Tracker.xlsx?d=w1&e=abc"
         self.assertEqual(self.post("/api/connections/tracker-link", {"url": link})[:2], (200, {"ok": True}))
         where, q = self.start("microsoft")
-        self.assertTrue(where.startswith("https://login.microsoftonline.com/tenant-1/oauth2/v2.0/authorize?")); self.assertEqual(q["scope"], "offline_access+Files.Read.All")
+        self.assertTrue(where.startswith("https://login.microsoftonline.com/tenant-1/oauth2/v2.0/authorize?")); self.assertEqual(q["scope"], "offline_access+Files.Read.All+Mail.Read")
         self.get("/connect/microsoft/callback", {"code": "c", "state": q["state"]})
         saved = self.secret("microsoft"); self.assertEqual((saved["refreshToken"], saved["fileUrl"]), ("ms-refresh-1", link))
         self.assertEqual(self.post("/api/connections/disconnect", {"service": "microsoft"})[0], 200)
@@ -596,7 +597,7 @@ class ConnectedRefresh(Base):
     def setUp(self):
         super().setUp()
         self.reports = fixtures.quickbooks_reports(); self.tracker_truth = fixtures.tracker(os.path.join(self.files, "t.xlsx"))
-        self.qb_ok = True; self.graph_ok = {"shares"}
+        self.qb_ok = True; self.graph_ok = {"shares"}; self.mail = []        # [(subject, attachment name, bytes)] in the connected inbox
 
     def fake_web(self, method, url, headers=None, form=None, timeout=20):
         self.web.append((method, url, headers or {}, form)); h = headers or {}
@@ -612,6 +613,12 @@ class ConnectedRefresh(Base):
             return 200, {}, json.dumps({"access_token": "ms-access", "refresh_token": form["refresh_token"]}).encode()
         if url.startswith("https://graph.microsoft.com/v1.0/"):
             assert h["Authorization"] == "Bearer ms-access"
+            if "/me/messages?" in url:
+                assert "hasAttachments" in urllib.parse.unquote(url)
+                return 200, {}, json.dumps({"value": [{"id": f"m{i}=", "subject": x[0], "receivedDateTime": "2026-12-27T19:18:00Z"} for i, x in enumerate(self.mail)]}).encode()
+            if "/me/messages/" in url:
+                x = self.mail[int(urllib.parse.unquote(url).split("/me/messages/m")[1].split("=")[0])]
+                return 200, {}, json.dumps({"value": [{"name": x[1], "contentBytes": base64.b64encode(x[2]).decode()}]}).encode()
             kind = "shares" if "/shares/" in url else "sites" if "/sites/" in url else "me"
             return (302, {"Location": "https://download.example/one-time"}, b"") if kind in self.graph_ok else (403, {}, b'{"error":{"code":"accessDenied"}}')
         if url == "https://download.example/one-time":
@@ -623,6 +630,34 @@ class ConnectedRefresh(Base):
         self.secret("quickbooks", {"clientId": "qb-id", "clientSecret": "qb-secret", "refreshToken": "qb-refresh-1", "realmId": "9130350000000000"})
         self.secret("microsoft", {"clientId": "ms-id", "clientSecret": "ms-secret", "tenantId": "tenant-1", "refreshToken": "ms-refresh-1",
                                   "fileUrl": "https://helixona-my.sharepoint.com/:x:/r/personal/marie_helixona_com/Documents/MF%20Patient%20Tracker.xlsx?d=w1&e=abc"})
+
+    BANK_MAIL = ('"All Transactions (Helixona, Inc)"\nReport Date(s),2026-12-27 - 2027-01-02\nAccounts,000000\n'
+                 'Date,ABA Routing #,Currency,Account Number,Account Name,BAI Type,BAI Code,CR Amount,DB Amount,Serial Num,Ref Num,Description\n'
+                 '12/28/2026,1,USD,000000,Operating,Miscellaneous ACH Credit,169,"$1,234.50",$0.00,,1,CIGNA 1 HELIXONA HCCLAIMPMT\n'
+                 '12/29/2026,1,USD,000000,Operating,Debit (Any Type),409,$0.00,$50.00,,2,Transfer\nREPORT TOTALS,,,,,,,"$1,234.50",$50.00,,,,\n').encode()
+
+    def test_the_bank_report_is_picked_up_from_the_inbox_and_the_weekly_email_waits_for_it(self):
+        self.connect(); boto3.client("ses", region_name="us-west-2").verify_email_identity(EmailAddress="reports@example.com")
+        self.mail = [("Lunch on Friday", "menu.csv", b"a,b\n1,2\n"), ("Re: something else", "AllTransactions.csv", self.BANK_MAIL)]       # other mail is not opened or kept
+        out = self.pipe.handler({"mode": "weekly", "week": "2026-12-28"})
+        self.assertNotIn("bank", out["refresh"]["changed"])
+        self.assertEqual(out["weekly"]["sent"], False); self.assertIn("waiting for the bank", out["weekly"]["reason"])
+        self.assertEqual([u for _, u, _, _ in self.web if "/attachments" in u], [])
+        self.mail.append(("Weekly FMB Deposit Report", "AllTransactions(Helixona,Inc)_20261228.csv", self.BANK_MAIL))
+        out = self.pipe.handler({"mode": "weekly", "week": "2026-12-28"})
+        self.assertIn("bank", out["refresh"]["changed"]); self.assertEqual(out["refresh"]["messages"], [])
+        B = js(self.read("site/data.js").decode(), "window.BILLING_DATA")["bank"]
+        self.assertEqual((B["reportThrough"], B["lastDate"]), ("2027-01-02", "2026-12-28"))
+        self.assertEqual([c["amount"] for c in B["cells"] if c["date"] == "2026-12-28"], [1234.5])
+        self.assertTrue(B["ecwByFamily"]); self.assertNotIn("000000", json.dumps(B))
+        self.assertTrue(out["weekly"]["sent"])
+        again = self.pipe.handler({"mode": "refresh"})["refresh"]          # the same report read again changes nothing
+        self.assertNotIn("bank", again["changed"])
+
+    def test_the_monday_run_sends_the_weekly_email_without_the_bank_report(self):
+        self.connect(); boto3.client("ses", region_name="us-west-2").verify_email_identity(EmailAddress="reports@example.com")
+        self.assertFalse(self.pipe.handler({"mode": "weekly", "week": "2026-12-28"})["weekly"]["sent"])
+        self.assertTrue(self.pipe.handler({"mode": "weekly", "week": "2026-12-28", "last": True})["weekly"]["sent"])
 
     def test_nothing_is_fetched_when_nothing_is_connected(self):
         out = self.pipe.handler({"mode": "refresh"})["refresh"]
