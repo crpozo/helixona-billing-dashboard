@@ -185,18 +185,33 @@ printf '{"commit": "%s", "deployed": "%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H
 echo "   version $VERSION"
 # The eCW figures are refreshed inside AWS every night (the download from eBO). The repository's copy (totals only, no
 # patient detail) is published only when it is newer than what the bucket has, so a deployment never turns the data back.
-# How fresh a data.js is: the day each of its reports was read, oldest first, then the day it was built. The nightly download refreshes the
-# reports one by one and some nights only some arrive, so a file is fresher only when its oldest report is newer (or, with that equal, the next).
-as_of() { python3 -c 'import json, sys; s = open(sys.argv[1], encoding="utf-8").read(); d = json.loads(s[s.index("{"):s.rindex("}") + 1]); v = d.get("visits") or {}; print(" ".join(sorted(str(x or "") for x in [(d.get("aging") or {}).get("asOf"), v.get("asOf"), (d.get("denials") or {}).get("asOf"), (d.get("payments") or {}).get("asOf"), (v.get("booking") or {}).get("to"), (d.get("submissions") or {}).get("asOf")])) + " " + str(d.get("generated") or ""))' "$1" 2>/dev/null || true; }
+# The repository's file replaces the live one only when none of its reports is older than the live one's and at least one is newer
+# (the nightly download refreshes the reports one by one, and some nights only some arrive). A live file that cannot be read is kept.
+fresher() { python3 - "$1" "$2" <<'PY'
+import json, sys
+def dates(p):
+    s = open(p, encoding="utf-8").read(); d = json.loads(s[s.index("{"):s.rindex("}") + 1]); v = d.get("visits") or {}
+    return {"claims": d.get("asOf"), "aging": (d.get("aging") or {}).get("asOf"), "visits": v.get("asOf"), "denials": (d.get("denials") or {}).get("asOf"),
+            "payments": (d.get("payments") or {}).get("asOf"), "schedule": (v.get("booking") or {}).get("to"), "submissions": (d.get("submissions") or {}).get("asOf")}
+mine = dates(sys.argv[1])
+try: live = dates(sys.argv[2])
+except Exception as e: print(f"keep: the live file could not be read ({type(e).__name__})"); sys.exit(0)
+older = [k for k in mine if str(mine[k] or "") < str(live[k] or "")]; newer = [k for k in mine if str(mine[k] or "") > str(live[k] or "")]
+show = lambda ks: ", ".join(f"{k} {mine[k] or 'none'} vs live {live[k] or 'none'}" for k in ks)
+if older: print("keep: the live file is newer for " + show(older))
+elif newer: print("publish: newer for " + show(newer))
+else: print("keep: the same dates as the live file")
+PY
+}
 if [ -f data.js ]; then
   aws s3 cp --quiet "s3://$BUCKET/site/data.js" build/live_data.js 2>/dev/null || rm -f build/live_data.js
-  MINE=$(as_of data.js); LIVE=$(as_of build/live_data.js)
-  if [ ! -f build/live_data.js ] || [ -z "$LIVE" ] || [[ "$MINE" > "$LIVE" ]]; then
-    aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store data.js "s3://$BUCKET/site/data.js"; echo "   data.js: published from the repository (as of ${MINE:-unknown})"
-  else echo "   data.js: kept the one already in the bucket (as of $LIVE; the repository has ${MINE:-none})"; fi
+  if [ ! -s build/live_data.js ]; then VERDICT="publish: there is no data file in the bucket yet"; else VERDICT=$(fresher data.js build/live_data.js) || VERDICT="keep: the two files could not be compared"; fi
+  if [[ "$VERDICT" == publish:* ]]; then
+    aws s3 cp --quiet --content-type "application/javascript; charset=utf-8" --cache-control no-store data.js "s3://$BUCKET/site/data.js"; echo "   data.js: published from the repository (${VERDICT#publish: })"
+  else echo "   data.js: kept the one already in the bucket (${VERDICT#keep: })"; fi
   # the bank figures are loaded by hand into the repository's file: when they reach further than the live ones, they alone are
   # carried into the live file, so a newer nightly build is not replaced by an older one
-  if [ -f build/live_data.js ] && [[ ! "$MINE" > "$LIVE" ]]; then
+  if [ -s build/live_data.js ] && [[ "$VERDICT" != publish:* ]]; then
     if python3 - data.js build/live_data.js build/merged_data.js <<'PY'
 import json, sys
 def load(p):
