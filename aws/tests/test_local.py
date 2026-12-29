@@ -496,6 +496,9 @@ class SiteTests(Base):
         for p in ("/api/upload-url", "/api/connections", "/private/checks_to_enter.csv", "/reports/weekly_2026-11-23.html", "/upload.js"):
             self.assertEqual(self.get(p)["statusCode"], 403, p)
         self.assertIn(b"FINANCE_HIDDEN", raw(self.get("/finance.js"))); self.assertEqual(raw(self.get("/inquiries.js")), b"window.INQUIRIES_DATA = null;")
+        self.s3.put_object(Bucket=BUCKET, Key="private/raw/eCW_361.05_claims.csv", Body=b"Claim No\r\n1\r\n"); self.s3.put_object(Bucket=BUCKET, Key="private/raw/eCW_31.01_aging.csv", Body=b"x")
+        self.assertEqual(self.get("/private/raw/eCW_361.05_claims.csv")["statusCode"], 200)       # the claim report as eCW gave it
+        self.assertEqual(self.get("/private/raw/eCW_31.01_aging.csv")["statusCode"], 403)
         self.assertIn(self.get("/data.js")["statusCode"], (200, 302))            # the figures the page reads (a large file is handed over by a short-lived link)
 
     def test_status_and_plain_events(self):

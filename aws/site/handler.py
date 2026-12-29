@@ -60,6 +60,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' {b}; style-src 'se
 # what a member of the claims group may ask for: the page, its figures, the logo and the claim-by-claim workbook
 CLAIMS_MAY = ("/claims", "/api/me", "/api/status", "/data.js", "/checks.js", "/finance.js", "/inquiries.js", "/logo-on-dark.png", "/logo-on-light.png",
               "/reports/claims_summary.json", "/private/worklist.xlsx", "/private/claims_open.js")
+CLAIMS_RAW = ("/private/raw/eCW_361.05_claims.", "/private/raw/eCW_123.06_claim_submissions.")      # the two eCW reports behind that page, as received
 PAGES = ("", "/", "/index.html", "/upload", "/upload/", "/upload.html", "/connections", "/claims")
 PIPELINE = os.environ.get("PIPELINE_FUNCTION", "")
 LAMBDA = boto3.client("lambda", endpoint_url=os.environ.get("LAMBDA_ENDPOINT_URL") or None)
@@ -295,7 +296,7 @@ def route(event):
     email = session["email"]
     if auth.claims_only(session.get("groups") or []):       # the billing team: the claims page, what it reads and the worklist; nothing else
         if path in PAGES and path != "/claims" or path in ("/claims/", "/claims.html"): return respond(302, b"", headers={"Location": "/claims"})
-        if path not in CLAIMS_MAY: return as_json({"error": {"code": "forbidden", "message": "Not available to this account"}}, 403)
+        if path not in CLAIMS_MAY and not path.startswith(CLAIMS_RAW): return as_json({"error": {"code": "forbidden", "message": "Not available to this account"}}, 403)
     if path in ("", "/", "/index.html"): return send_object("site/index.html", headers, head=head)
     if path == "/claims": return send_object("site/index.html", headers, head=head)      # the billing team's page: the same file shows only the claims to work; nothing links to it
     if path in ("/claims/", "/claims.html"): return respond(302, b"", headers={"Location": "/claims"})
