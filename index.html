@@ -2018,7 +2018,7 @@ body.claims-only .col-tools{display:none}
   // =====================================================================================================
   // The claims page of the billing team is this same file opened at /claims: only that section, no tabs. It is not linked from the dashboard.
   const CLAIMS_PAGE=/^\/claims\b/.test(location.pathname)||/[?&]page=claims\b/.test(location.search);
-  const TABS=CLAIMS_PAGE?[['claims','Claims to work']]:[['billing','Billing'],['appointments','Appointments'],['finance','Finance'],['marketing','Marketing / Inquiries'],['journey','New patients & 9-month program']];
+  const TABS=CLAIMS_PAGE?[['claims','Claims to work']]:[['billing','Billing'],['claims','Claims'],['appointments','Appointments'],['finance','Finance'],['marketing','Marketing / Inquiries'],['journey','New patients & 9-month program']];
   if(CLAIMS_PAGE){ document.body.classList.add('claims-only'); document.title='Helixona · Claims to work'; const t=document.querySelector('header.top h1'); if(t) t.textContent='Claims to work'; const ai=el('aiBtn'); if(ai) ai.hidden=true; el('tabs').hidden=true; }
   let activeTab='billing';
   // Finance (bank and QuickBooks figures) is shown only once the private site says this person belongs to its group
@@ -2028,6 +2028,7 @@ body.claims-only .col-tools{display:none}
     if(!TABS.some(x=>x[0]===t)||(t==='finance'&&!financeOK)) t=TABS[0][0]; activeTab=t;
     document.querySelectorAll('[data-tab]').forEach(n=>n.classList.toggle('tab-off', !n.dataset.tab.split(' ').includes(t)));
     document.querySelectorAll('#tabs button').forEach(b=>{ const on=b.dataset.t===t; b.classList.toggle('on',on); b.setAttribute('aria-selected',String(on)); });
+    if(t==='claims'){ if(window.loadClaimLines) window.loadClaimLines(); const c=el('respSection'); if(c) c.classList.remove('collapsed'); try{ renderClaimLines(); }catch(e){}      /* at start-up the list is not ready yet: render() draws it */ }
     if(!opts.keepHash){ try{ history.replaceState(null,'','#'+t); }catch(e){} }
     if(!opts.noScroll) scrollTo({top:0});
   }
@@ -2268,7 +2269,7 @@ body.claims-only .col-tools{display:none}
   // ---------- claims page: every open claim, one line each (private file, loaded only on that page) ----------
   let CL=null; const clState={who:'',status:'',q:'',sort:'bal',dir:-1,page:0};
   window.setClaimLines=j=>{ if(!j||!j.rows) return; const K2=Object.fromEntries(j.keys.map((k,i)=>[k,i])); CL={asOf:j.asOf,since:j.statusDatesSince,names:j.names||{},rows:j.rows.map(r=>Object.fromEntries(j.keys.map((k,i)=>[k,r[i]])))}; renderClaimLines(); };
-  function renderClaimLines(){ const box=el('respClaims'); if(!box) return; if(!CLAIMS_PAGE||!CL){ box.innerHTML=''; return; }
+  function renderClaimLines(){ const box=el('respClaims'); if(!box) return; const sec=el('respSection'); if(!CL||!sec||sec.classList.contains('tab-off')){ box.innerHTML=''; return; }
     const r=activeRange(), inDay=dayTest(r), payer=F.payer.get(), prov=F.provider.get(), visit=selNames('visit'); const pIdx=n=>D.dims.payer.indexOf(PAYER_GROUPS[n]||n);
     const base=CL.rows.filter(c=>inDay(c.service)&&(!payer||payer.has(pIdx(c.payer)))&&(!prov||prov.has(D.dims.provider.indexOf(c.provider)))&&(!visit||visit.has(c.visit)));
     const q=clState.q.trim().toLowerCase(); const rows=base.filter(c=>(!clState.who||c.who===clState.who)&&(!clState.status||c.status===clState.status)&&(!q||String(c.no).includes(q)||String(c.patient).toLowerCase().includes(q)||String(c.acct||'').toLowerCase().includes(q)));
@@ -2710,7 +2711,9 @@ body.claims-only .col-tools{display:none}
       list.forEach(function(r){ var tr=document.createElement('tr'); var a=document.createElement('a'); a.href=r.file; a.textContent='Download'; a.className='ghost'; [r.label,r.received].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.append(td); }); var td=document.createElement('td'); td.className='n'; td.append(a); tr.append(td); tb.append(tr); });
       t._exp=1; t.append(tb); card.append(hd,p,t); wraps[wraps.length-1].append(card); };
     if(me.finance&&window.allowFinance) window.allowFinance();
-    if(document.body.classList.contains('claims-only')){ var sc=document.createElement('script'); sc.src='private/claims_open.js'; sc.onload=function(){ if(window.setClaimLines) window.setClaimLines(window.CLAIMS_OPEN); }; document.head.appendChild(sc); }
+    // every open claim with its patient: loaded only when the claims page or the Claims tab is opened, never with the rest of the dashboard
+    var linesAsked=false; window.loadClaimLines=function(){ if(linesAsked) return; linesAsked=true; var sc=document.createElement('script'); sc.src='private/claims_open.js'; sc.onload=function(){ if(window.setClaimLines) window.setClaimLines(window.CLAIMS_OPEN); }; sc.onerror=function(){ linesAsked=false; }; document.head.appendChild(sc); };
+    if(document.body.classList.contains('claims-only')||decodeURIComponent(location.hash.slice(1))==='claims') window.loadClaimLines();
     fetch('reports/claims_summary.json',opts).then(json).then(function(j){ if(j&&j.statuses&&window.setClaimAge) window.setClaimAge(j); }).catch(function(){});
     add('Sign out','logout','Signed in as '+(me.email||''));
     document.querySelectorAll('.private-only').forEach(function(a){ a.hidden=false; });
