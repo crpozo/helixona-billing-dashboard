@@ -601,12 +601,21 @@ class ConnectedRefresh(Base):
         super().setUp()
         self.reports = fixtures.quickbooks_reports(); self.tracker_truth = fixtures.tracker(os.path.join(self.files, "t.xlsx"))
         self.qb_ok = True; self.graph_ok = {"shares"}; self.mail = []        # [(subject, attachment name, bytes)] in the connected inbox
+        self.deposits = None; self.cleared = []
 
     def fake_web(self, method, url, headers=None, form=None, timeout=20):
         self.web.append((method, url, headers or {}, form)); h = headers or {}
         if url.startswith("https://oauth.platform.intuit.com/"):
             if not self.qb_ok or form.get("refresh_token") != self.secret("quickbooks")["refreshToken"]: return 400, {}, b'{"error":"invalid_grant"}'
             return 200, {}, json.dumps({"access_token": "qb-access", "refresh_token": "qb-refresh-2"}).encode()
+        if url.startswith("https://quickbooks.api.intuit.com/v3/company/9130350000000000/query?") and self.deposits is not None:
+            assert h["Authorization"] == "Bearer qb-access" and "FROM+Deposit" in url
+            return 200, {}, json.dumps({"QueryResponse": {"Deposit": self.deposits}}).encode()
+        if url.startswith("https://quickbooks.api.intuit.com/v3/company/9130350000000000/reports/TransactionList") and self.deposits is not None:
+            assert "transaction_type=Deposit" in url
+            rows = [{"ColData": [{"value": d["TxnDate"]}, {"value": "Deposit", "id": d["Id"]}, {"value": c}, {"value": str(d["TotalAmt"])}], "type": "Data"} for d, c in zip(self.deposits, self.cleared)]
+            return 200, {}, json.dumps({"Columns": {"Column": [{"ColTitle": t, "MetaData": [{"Name": "ColKey", "Value": k}]} for t, k in (("Date", "tx_date"), ("Type", "txn_type"), ("Clr", "is_cleared"), ("Amount", "subt_nat_amount"))]},
+                                        "Rows": {"Row": [{"Rows": {"Row": rows}}]}}).encode()
         if url.startswith("https://quickbooks.api.intuit.com/v3/company/9130350000000000/reports/"):
             assert h["Authorization"] == "Bearer qb-access" and "minorversion=" in url
             name = url.split("/reports/")[1].split("?")[0]
@@ -671,6 +680,26 @@ class ConnectedRefresh(Base):
         self.connect(); boto3.client("ses", region_name="us-west-2").verify_email_identity(EmailAddress="reports@example.com")
         self.assertFalse(self.pipe.handler({"mode": "weekly", "week": "2026-12-28"})["weekly"]["sent"])
         self.assertTrue(self.pipe.handler({"mode": "weekly", "week": "2026-12-28", "last": True})["weekly"]["sent"])
+
+    def test_quickbooks_deposits_become_totals_by_kind_and_insurer(self):
+        self.connect()
+        line = lambda amount, name=None, kind="Customer", desc="": {"Amount": amount, "Description": desc, "DetailType": "DepositLineDetail",
+                                                                  "DepositLineDetail": {"Entity": {"name": name, "type": kind, "value": "7"}} if name else {}}
+        self.deposits = [{"Id": "1", "TxnDate": "2026-10-05", "TotalAmt": 1000.0, "PrivateNote": "vDeposit #", "Line": [line(1000.0)]},
+                         {"Id": "2", "TxnDate": "2026-10-06", "TotalAmt": 500.0, "Line": [line(500.0, "Anthem Blue Cross Zeta Patient")]},
+                         {"Id": "5", "TxnDate": "2026-10-07", "TotalAmt": 250.0, "Line": [line(250.0, "Cigna Health")]},
+                         {"Id": "3", "TxnDate": "2026-11-03", "TotalAmt": 2000.0, "PrivateNote": "WEBBANK loan proceeds", "Line": [line(2000.0)]},
+                         {"Id": "4", "TxnDate": "2026-11-03", "TotalAmt": 2000.0, "PrivateNote": "WEBBANK loan proceeds", "Line": [line(2000.0)]}]
+        self.cleared = ["R", "C", "C", "R", ""]
+        out = self.pipe.handler({"mode": "refresh"})["refresh"]
+        self.assertEqual(out["messages"], [])
+        raw = self.read("site/finance.js").decode(); F = js(raw, "window.FINANCE_DATA"); D = F["deposits"]
+        self.assertEqual((D["months"], D["total"], D["enteredTwice"], D["count"]), (["2026-10", "2026-11"], [1750.0, 2000.0], [0.0, 2000.0], [3, 1]))
+        self.assertEqual(F["incomeByPayer"]["rows"], {"Anthem Blue Cross / Blue Cross CA": [500.0, 0.0], "Cigna": [250.0, 0.0]}); self.assertEqual(F["incomeByPayer"]["unassigned"], [1000.0, 0.0])
+        self.assertEqual({k["name"]: k["income"] for k in D["kinds"]}["Loan received"], False)
+        self.assertEqual((D["lastMonthReconciled"], D["lastDeposit"]), ("2026-11", "2026-11-03"))
+        self.assertEqual(len(F["plIncome"]), 2); self.assertTrue(F["notes"])
+        self.assertNotIn("Zeta", raw); self.assertNotIn("vDeposit", raw)             # no customer name or deposit wording leaves the reading
 
     def test_nothing_is_fetched_when_nothing_is_connected(self):
         out = self.pipe.handler({"mode": "refresh"})["refresh"]

@@ -119,7 +119,7 @@ say "Packaging the code"
 rm -rf build && mkdir -p build/site build/pipeline/scripts
 cp aws/site/handler.py aws/site/auth.py aws/shared/connections.py build/site/
 cp aws/pipeline/handler.py aws/pipeline/pulls.py aws/pipeline/ecw.py aws/shared/connections.py build/pipeline/
-cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/build_tracker.py scripts/build_finance.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
+cp scripts/build_data.py scripts/build_checks.py scripts/build_worklist.py scripts/build_tracker.py scripts/build_finance.py scripts/build_finance_xlsx.py scripts/build_bank.py scripts/weekly_report.py scripts/report_to_html.py build/pipeline/scripts/
 # (--no-warn-conflicts: these packages go into the function's folder, not into this machine's Python)
 python3 -m pip install --quiet --upgrade --no-warn-conflicts --disable-pip-version-check --target build/pipeline -r aws/pipeline/requirements.txt
 find build -name '__pycache__' -type d -prune -exec rm -rf {} +

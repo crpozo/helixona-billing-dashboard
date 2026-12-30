@@ -60,3 +60,14 @@ class Reports(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Packaging(unittest.TestCase):
+    def test_every_script_the_pipeline_runs_is_packaged_with_it(self):
+        import re
+        deploy = open(os.path.join(ROOT, "aws", "deploy.sh")).read()
+        packaged = set(re.findall(r"scripts/(\w+\.py)", next(l for l in deploy.splitlines() if l.startswith("cp scripts/"))))
+        used = set(re.findall(r'SCRIPTS, "(\w+\.py)"', open(os.path.join(ROOT, "aws", "pipeline", "handler.py")).read()))
+        for name in sorted(packaged):           # and what those scripts import from one another
+            used |= {m + ".py" for m in re.findall(r"^\s*(?:from|import) (build_\w+)", open(os.path.join(ROOT, "scripts", name)).read(), re.M)}
+        self.assertEqual(sorted(used - packaged), [])

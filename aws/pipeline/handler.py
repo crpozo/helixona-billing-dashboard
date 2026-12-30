@@ -269,7 +269,9 @@ def refresh(event):
         keep = js + ".keep"
         if os.path.exists(js): shutil.copy(js, keep)
         try:
-            run(*args, "--out", js); load_js(js, var)
+            said = run(*args, "--out", js); load_js(js, var)
+            for line in (said or "").splitlines():
+                if line.startswith("NOTE "): print(line[:600])        # what a script wants kept in the log: counts and totals, never a name
         except Exception:
             if os.path.exists(keep): shutil.copy(keep, js)
             elif os.path.exists(js): os.remove(js)
@@ -383,7 +385,8 @@ def refresh(event):
             try:
                 got = pulls.quickbooks(WORK, now.date())
                 if got:
-                    build(finance_js, "window.FINANCE_DATA", os.path.join(SCRIPTS, "build_finance.py"), "--pl", got["pl"], "--balance", got["balance"], "--aging", got["aging"], "--as-of", today)
+                    build(finance_js, "window.FINANCE_DATA", os.path.join(SCRIPTS, "build_finance.py"), "--pl", got["pl"], "--balance", got["balance"], "--aging", got["aging"], "--as-of", today,
+                          *(["--deposits", got["deposits"]] if got.get("deposits") else []))
                     S3.upload_file(finance_js, BUCKET, "site/finance.js", ExtraArgs={"ContentType": "application/javascript; charset=utf-8", "CacheControl": "no-store", "ServerSideEncryption": "AES256"})
                     for k in ("pl", "balance"):         # the A/R report lists customers by name and is not kept
                         S3.upload_file(got[k], BUCKET, f"current/quickbooks/{os.path.basename(got[k])}", ExtraArgs={"ServerSideEncryption": "AES256"})

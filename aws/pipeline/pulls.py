@@ -47,8 +47,42 @@ def quickbooks(work, today):
         with open(path, "wb") as f: f.write(body)
         json.loads(body)                                    # an answer that is not a report stops here
         out[key] = path
+    try:        # the deposits one by one, for the totals by kind and by insurer; without them the Finance tab keeps what it had
+        out["deposits"] = _deposits(work, token, realm, today)
+    except Exception as e:
+        print("QUICKBOOKS DEPOSITS NOT READ", type(e).__name__, str(e)[:200])
     _clear_problem("quickbooks", cfg)
     return out
+
+
+def _deposits(work, token, realm, today):
+    """Every deposit of the year with its lines (the Deposit records) and whether each one is reconciled, cleared or neither
+    (the Transaction List report). Saved for scripts/build_finance.py; only counts and field names are logged."""
+    auth = {"Authorization": "Bearer " + token}; base = f"{QBO}/v3/company/{urllib.parse.quote(str(realm))}"
+    start = datetime.date(today.year if today.month > 1 else today.year - 1, 1, 1).isoformat()
+    deps, pos = [], 1
+    while True:
+        sql = f"SELECT * FROM Deposit WHERE TxnDate >= '{start}' ORDERBY TxnDate STARTPOSITION {pos} MAXRESULTS 1000"
+        status, heads, body = C.http("GET", f"{base}/query?" + urllib.parse.urlencode({"query": sql, "minorversion": "75"}), auth, timeout=60)
+        if status != 200: raise C.ConnectError(f"QuickBooks refused the list of deposits ({status})")
+        page = (json.loads(body).get("QueryResponse") or {}).get("Deposit") or []
+        deps += page; pos += len(page)
+        if len(page) < 1000 or pos > 20000: break
+    cols = "tx_date,txn_type,doc_num,name,memo,account_name,is_cleared,subt_nat_amount"
+    q = {"start_date": start, "end_date": today.isoformat(), "transaction_type": "Deposit", "minorversion": "75"}
+    status, heads, body = C.http("GET", f"{base}/reports/TransactionList?" + urllib.parse.urlencode({**q, "columns": cols}), auth, timeout=60)
+    if status != 200:       # the report as QuickBooks gives it by default, to see which columns it has
+        print(json.dumps({"quickbooks": "TransactionList", "status": status, "note": "asked again without choosing columns"}))
+        status, heads, body = C.http("GET", f"{base}/reports/TransactionList?" + urllib.parse.urlencode(q), auth, timeout=60)
+    tx = json.loads(body) if status == 200 else None
+    keys = lambda d: sorted(d.keys()) if isinstance(d, dict) else []
+    line = next((l for d in deps for l in (d.get("Line") or [])), {})
+    print(json.dumps({"quickbooks": "Deposit", "status": 200, "deposits": len(deps), "fields": keys(deps[0] if deps else {}), "lineFields": keys(line),
+                      "lineDetailFields": keys(line.get("DepositLineDetail")), "entityFields": keys((line.get("DepositLineDetail") or {}).get("Entity")),
+                      "transactionList": status, "transactionListColumns": [[m.get("Value") for m in c.get("MetaData", []) if m.get("Name") == "ColKey"] or [c.get("ColTitle")] for c in ((tx or {}).get("Columns") or {}).get("Column", [])]}))
+    path = os.path.join(work, "in", "quickbooks_deposits.json")
+    with open(path, "w", encoding="utf-8") as f: json.dump({"deposits": deps, "transactions": tx, "from": start, "to": today.isoformat()}, f)
+    return path
 
 
 def _share_id(url):
